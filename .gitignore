@@ -1,0 +1,58 @@
+# Bookshelf .gitignore
+
+# Configuration files with sensitive data
+config.php
+*.env
+.env.local
+
+# IDE and Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS
+Thumbs.db
+.DS_Store
+*.exe
+
+# Logs
+*.log
+php_error.log
+error.log
+
+# Uploads (can be very large)
+uploads/*
+!uploads/.gitkeep
+
+# Cache and temporary files
+.cache/
+temp/
+tmp/
+*.tmp
+
+# Backups
+*.bak
+*.backup
+database_backup/
+*.sql.bak
+
+# Package managers
+vendor/
+node_modules/
+composer.lock
+package-lock.json
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Session files
+session/
+sessions/
+
+# Compiled files
+*.phpc
