@@ -5,7 +5,7 @@
  */
 
 session_start();
-require_once 'config.php';
+require_once 'common.php';
 
 // Puffert die HTML-Ausgabe, damit AJAX-Handler in den Modus-Dateien sie vor
 // dem JSON-Response verwerfen können (sonst: "Headers already sent" + kaputtes JSON).

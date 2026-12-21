@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS shelf_images (
 
 -- Insert default access modes (replace with your own secure codes)
 INSERT INTO access_modes (mode_id, mode_name, is_active) VALUES
-('view_mode_1234567890123456789012345678901234567890', 'view', TRUE),
-('edit_mode_1234567890123456789012345678901234567890', 'edit', TRUE),
-('admin_mode_1234567890123456789012345678901234567890', 'admin', TRUE)
+('IqK3yn9FfcgMXAdx9G81aSQHqNgAC72qFl41sNLj', 'view', TRUE),
+('JqK3yn9FfcgMXBdx9G81aSQHSNgAC72qFl41sNLj', 'edit', TRUE),
+('KqK3yn9FfcgMXCdx9G81aSQHSNgAC72qFl41sNLj', 'admin', TRUE)
 ON DUPLICATE KEY UPDATE is_active = VALUES(is_active);

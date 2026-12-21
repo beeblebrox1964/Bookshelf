@@ -5,7 +5,7 @@
  */
 
 session_start();
-require_once 'config.php';
+require_once 'common.php';
 
 // Mode-Code validieren
 $mode_code = $_SESSION['mode_code'] ?? null;
