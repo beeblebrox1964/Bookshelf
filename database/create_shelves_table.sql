@@ -34,9 +34,3 @@ CREATE TABLE IF NOT EXISTS shelf_images (
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Insert default access modes (replace with your own secure codes)
-INSERT INTO access_modes (mode_id, mode_name, is_active) VALUES
-('IqK3yn9FfcgMXAdx9G81aSQHqNgAC72qFl41sNLj', 'view', TRUE),
-('JqK3yn9FfcgMXBdx9G81aSQHSNgAC72qFl41sNLj', 'edit', TRUE),
-('KqK3yn9FfcgMXCdx9G81aSQHSNgAC72qFl41sNLj', 'admin', TRUE)
-ON DUPLICATE KEY UPDATE is_active = VALUES(is_active);
