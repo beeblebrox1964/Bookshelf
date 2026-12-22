@@ -275,23 +275,23 @@ INSERT INTO shelves (name, ort) VALUES
 **Ziel:** Bilder können gelöscht werden
 
 **Schritte:**
-1. Öffne shelf.php im Edit Mode
-2. Hover über Bild
-3. Klick "🗑️ Löschen"
-4. Bestätige Löschen
+1. Öffne die Regalübersicht im Edit Mode
+2. Klicke beim Regal auf "Bilder löschen"
+3. Wähle das Bild anhand der Vorschau und klicke "Löschen"
+4. Bestätige das Löschen
 
 **Erwartet:**
 - ✅ Bestätigungs-Dialog wird angezeigt
 - ✅ Nach Bestätigung wird Bild aus Galerie entfernt
 - ✅ Dateiensystem-Eintrag wird gelöscht
 - ✅ DB-Eintrag wird gelöscht
-- ✅ Erfolgs-Nachricht wird angezeigt
+- ✅ Die Liste wird aktualisiert
 
 #### Test F3: Bildabfrage nach Löschen
 **Ziel:** Gelöschte Bilder sind wirklich weg
 
 **Schritte:**
-1. Lösche Bild aus shelf.php
+1. Lösche ein Bild in der Regalübersicht
 2. Aktualisiere Browser
 3. Überprüfe Dateiensystem
 
@@ -304,12 +304,43 @@ INSERT INTO shelves (name, ort) VALUES
 **Ziel:** View Mode verhindert Löschen
 
 **Schritte:**
-1. Öffne shelf.php im View Mode
+1. Öffne die Regalübersicht im View Mode
 2. Überprüfe Delete-Buttons
 
 **Erwartet:**
 - ✅ Delete-Buttons sind versteckt/deaktiviert
 - ✅ Direkter AJAX-Request wird blockiert
+
+#### Test F5: Bildansicht und Drehung
+
+1. Öffne im Edit Mode ein Bild in der Galerie.
+2. Vergrößere und verkleinere das Bild und drehe es um 90 Grad.
+3. Schließe die Ansicht und lade die Seite neu.
+4. Öffne dasselbe Bild im View Mode.
+
+**Erwartet:**
+- ✅ Ein Klick auf das Bild öffnet die Ansicht ohne Löschdialog.
+- ✅ Das Bild kann gezoomt und im Bildbereich gescrollt werden.
+- ✅ Die Drehung bleibt nach dem Neuladen und im View Mode erhalten.
+- ✅ Im View Mode gibt es keinen Drehknopf; ein direkter Drehrequest wird abgelehnt.
+- ✅ Nach vier Drehungen ist die ursprüngliche Ausrichtung wiederhergestellt.
+
+#### Test F6: Bücher markieren
+
+1. Richte zwei Edit-Zugänge mit unterschiedlichen Namen und Farben ein.
+2. Setze mit beiden Zugängen Markierungen auf demselben Bild.
+3. Zoome und drehe das Bild; lade anschließend die Seite neu.
+4. Entferne mit einem Zugang die letzte eigene Markierung und wähle mit
+   "RM Bereich" ein Rechteck über eigenen und fremden Markierungen.
+5. Öffne das Bild im View Mode und lösche danach das Bild als berechtigter Benutzer.
+
+**Erwartet:**
+- ✅ Beide Zugänge sehen alle Markierungen mit der zugehörigen Farbe und Legende.
+- ✅ Markierungen bleiben nach Zoom, Drehung und Neuladen auf denselben Bildstellen.
+- ✅ Rückgängig und Bereichsauswahl entfernen nur eigene Markierungen.
+- ✅ Im View Mode sind Markierungen sichtbar, aber nicht veränderbar.
+- ✅ Die Markierungseinträge werden beim Löschen des Bildes mitgelöscht.
+- ✅ Das Löschen eines Regals entfernt auch die Markierungen seiner Bilder.
 
 ---
 

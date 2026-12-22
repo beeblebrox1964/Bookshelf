@@ -18,6 +18,18 @@ if (!$access) {
     die("Fehler: Ungültiger Mode-Code.");
 }
 $current_mode = $access['mode'];
+$stmt = getDBConnection()->prepare("SELECT id FROM access_modes WHERE mode_id = ? AND is_active = TRUE");
+$stmt->bind_param('s', $mode_code);
+$stmt->execute();
+$user = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+if (!$user) {
+    die("Fehler: Ungültiger Mode-Code.");
+}
+$user_id = (int)$user['id'];
+if (empty($_SESSION['marks_csrf'])) {
+    $_SESSION['marks_csrf'] = bin2hex(random_bytes(32));
+}
 
 // Regal-ID aus GET Parameter
 $shelf_id = intval($_GET['id'] ?? 0);
@@ -34,6 +46,15 @@ if (!$shelf) {
 // Hole Bilder für das Regal
 $images = getShelfImages($shelf_id);
 $image_count = countShelfImages($shelf_id);
+$stmt = getDBConnection()->prepare("SELECT id, ocr_text FROM shelf_images WHERE shelf_id = ?");
+$stmt->bind_param("i", $shelf_id);
+$stmt->execute();
+$ocr_result = $stmt->get_result();
+$ocr_texts = [];
+while ($row = $ocr_result->fetch_assoc()) {
+    $ocr_texts[$row['id']] = $row['ocr_text'];
+}
+$stmt->close();
 
 // Behandle File-Upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['image'])) {
@@ -80,7 +101,124 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $action = $_POST['action'];
     
     switch ($action) {
-        case 'delete_image':
+        case 'list_marks':
+        case 'add_mark':
+        case 'undo_mark':
+        case 'remove_marks':
+            $image_id = filter_var($_POST['image_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$image_id || $image_id < 1) {
+                echo json_encode(['success' => false, 'error' => 'Ungültige Bild-ID']);
+                exit;
+            }
+            if ($action !== 'list_marks') {
+                if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+                    echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
+                    exit;
+                }
+                $csrf = $_POST['csrf'] ?? '';
+                if (!is_string($csrf) || !hash_equals($_SESSION['marks_csrf'], $csrf)) {
+                    echo json_encode(['success' => false, 'error' => 'Ungültige Sitzung']);
+                    exit;
+                }
+            }
+
+            $coordinates = [];
+            $coordinate_names = $action === 'add_mark' ? ['x', 'y'] :
+                ($action === 'remove_marks' ? ['x1', 'y1', 'x2', 'y2'] : []);
+            foreach ($coordinate_names as $name) {
+                $value = $_POST[$name] ?? null;
+                if (!is_string($value) || !is_numeric($value) ||
+                    !is_finite((float)$value) || (float)$value < 0 || (float)$value > 1) {
+                    echo json_encode(['success' => false, 'error' => 'Ungültige Koordinaten']);
+                    exit;
+                }
+                $coordinates[$name] = (float)$value;
+            }
+            if ($action === 'remove_marks' &&
+                ($coordinates['x1'] > $coordinates['x2'] || $coordinates['y1'] > $coordinates['y2'])) {
+                echo json_encode(['success' => false, 'error' => 'Ungültiger Bereich']);
+                exit;
+            }
+
+            $db = getDBConnection();
+            if ($action !== 'list_marks') {
+                $db->begin_transaction();
+            }
+            try {
+                $lock = $action === 'list_marks' ? '' : ' FOR UPDATE';
+                $stmt = $db->prepare("SELECT rotation FROM shelf_images WHERE id = ? AND shelf_id = ?" . $lock);
+                $stmt->bind_param('ii', $image_id, $shelf_id);
+                $stmt->execute();
+                $image = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if (!$image) {
+                    if ($action !== 'list_marks') $db->rollback();
+                    echo json_encode(['success' => false, 'error' => 'Bild nicht gefunden']);
+                    exit;
+                }
+                if ($action === 'add_mark' || $action === 'remove_marks') {
+                    $expected_rotation = filter_var($_POST['rotation'] ?? null, FILTER_VALIDATE_INT);
+                    if ($expected_rotation === false || $expected_rotation === null ||
+                        (int)$image['rotation'] !== $expected_rotation) {
+                        $db->rollback();
+                        echo json_encode(['success' => false, 'error' => 'Das Bild wurde gedreht. Bitte neu laden.']);
+                        exit;
+                    }
+                }
+
+                if ($action === 'add_mark') {
+                    $stmt = $db->prepare(
+                        "INSERT INTO image_marks (shelf_id, image_id, user_id, mark_no, x, y)
+                         SELECT ?, ?, ?, COALESCE(MAX(mark_no), 0) + 1, ?, ?
+                         FROM image_marks WHERE shelf_id = ? AND image_id = ? AND user_id = ?"
+                    );
+                    $stmt->bind_param('iiiddiii', $shelf_id, $image_id, $user_id,
+                        $coordinates['x'], $coordinates['y'], $shelf_id, $image_id, $user_id);
+                    $stmt->execute();
+                    $stmt->close();
+                } elseif ($action === 'undo_mark') {
+                    $stmt = $db->prepare(
+                        "DELETE FROM image_marks WHERE shelf_id = ? AND image_id = ? AND user_id = ?
+                         ORDER BY mark_no DESC LIMIT 1"
+                    );
+                    $stmt->bind_param('iii', $shelf_id, $image_id, $user_id);
+                    $stmt->execute();
+                    $stmt->close();
+                } elseif ($action === 'remove_marks') {
+                    $stmt = $db->prepare(
+                        "DELETE FROM image_marks WHERE shelf_id = ? AND image_id = ? AND user_id = ?
+                         AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?"
+                    );
+                    $stmt->bind_param('iiidddd', $shelf_id, $image_id, $user_id,
+                        $coordinates['x1'], $coordinates['x2'], $coordinates['y1'], $coordinates['y2']);
+                    $stmt->execute();
+                    $stmt->close();
+                }
+
+                $stmt = $db->prepare(
+                    "SELECT m.x, m.y, a.user_name, a.marker_color
+                     FROM image_marks m JOIN access_modes a ON a.id = m.user_id
+                     WHERE m.shelf_id = ? AND m.image_id = ? ORDER BY m.user_id, m.mark_no"
+                );
+                $stmt->bind_param('ii', $shelf_id, $image_id);
+                $stmt->execute();
+                $result = $stmt->get_result();
+                $marks = [];
+                while ($row = $result->fetch_assoc()) {
+                    $marks[] = $row;
+                }
+                $stmt->close();
+                if ($action !== 'list_marks') $db->commit();
+                echo json_encode(['success' => true, 'marks' => $marks, 'rotation' => (int)$image['rotation']]);
+            } catch (mysqli_sql_exception $e) {
+                if ($action !== 'list_marks') $db->rollback();
+                error_log('Image marks: ' . $e->getMessage());
+                http_response_code(500);
+                echo json_encode(['success' => false, 'error' => 'Markierungen konnten nicht verarbeitet werden']);
+            }
+            exit;
+
+        case 'rotate_image':
             if ($current_mode !== 'edit' && $current_mode !== 'admin') {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                 exit;
@@ -94,22 +232,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             
             // Hole Bild-Info
             $image = getShelfImageById($image_id);
-            if (!$image || $image['shelf_id'] !== $shelf_id) {
+            if (!$image || (int)$image['shelf_id'] !== $shelf_id) {
                 echo json_encode(['success' => false, 'error' => 'Bild nicht gefunden']);
                 exit;
             }
             
-            // Lösche Datei
-            $file_path = __DIR__ . '/' . $image['image_path'];
-            if (file_exists($file_path)) {
-                unlink($file_path);
-            }
-            
-            // Lösche aus Datenbank
-            if (deleteShelfImage($image_id)) {
-                echo json_encode(['success' => true, 'message' => 'Bild erfolgreich gelöscht']);
+            $stmt = getDBConnection()->prepare(
+                "UPDATE shelf_images SET rotation = MOD(rotation + 90, 360), ocr_text = NULL WHERE id = ? AND shelf_id = ?"
+            );
+            $stmt->bind_param("ii", $image_id, $shelf_id);
+            $rotated = $stmt->execute() && $stmt->affected_rows === 1;
+            $stmt->close();
+            if ($rotated) {
+                $updated_image = getShelfImageById($image_id);
+                if ($updated_image) {
+                    echo json_encode(['success' => true, 'rotation' => (int)$updated_image['rotation']]);
+                } else {
+                    echo json_encode(['success' => false, 'error' => 'Bild nicht gefunden']);
+                }
             } else {
-                echo json_encode(['success' => false, 'error' => 'Fehler beim Löschen']);
+                echo json_encode(['success' => false, 'error' => 'Fehler beim Drehen']);
             }
             exit;
             
@@ -310,35 +452,102 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             border: 1px solid #e9ecef;
         }
         
+        .gallery-image {
+            display: block;
+            width: 100%;
+            height: 200px;
+            padding: 0;
+            overflow: hidden;
+            background: #f8f9fa;
+        }
+
         .gallery-item img {
             width: 100%;
             height: 200px;
             object-fit: cover;
             display: block;
         }
-        
-        .gallery-item .actions {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.7);
+
+        .image-viewer {
+            width: min(96vw, 1200px);
+            height: 90vh;
+            margin: auto;
+            border: 0;
+            border-radius: 8px;
+            padding: 15px;
+        }
+
+        .image-viewer::backdrop {
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        .viewer-layout {
             display: flex;
-            align-items: center;
-            justify-content: center;
+            gap: 15px;
+            height: 100%;
+        }
+
+        .viewer-scroll {
+            flex: 1;
+            min-width: 0;
+            overflow: auto;
+            background: #222;
+        }
+
+        .viewer-frame {
+            position: relative;
+            margin: auto;
+        }
+
+        .viewer-frame img {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            max-width: none;
+        }
+
+        .marks-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .image-mark {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            font-weight: bold;
+            line-height: 1;
+            text-shadow: -1px -1px 2px #fff, 1px 1px 2px #fff;
+        }
+
+        .region-selection {
+            position: absolute;
+            border: 2px dashed white;
+            background: rgba(255, 255, 255, 0.2);
+            pointer-events: none;
+        }
+
+        .viewer-frame.marking {
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        .viewer-controls [aria-pressed="true"] {
+            outline: 3px solid #333;
+        }
+
+        .marks-status {
+            font-size: 0.85em;
+            max-width: 180px;
+            overflow-wrap: anywhere;
+        }
+
+        .viewer-controls {
+            display: flex;
+            flex-direction: column;
             gap: 10px;
-            opacity: 0;
-            transition: opacity 0.3s;
-        }
-        
-        .gallery-item:hover .actions {
-            opacity: 1;
-        }
-        
-        .gallery-item .actions button {
-            padding: 8px 12px;
-            font-size: 0.9em;
         }
         
         .empty-message {
@@ -365,6 +574,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         .image-date {
             font-size: 0.8em;
             color: #999;
+        }
+
+        .ocr-text {
+            padding: 0 10px 10px;
+            color: #444;
+            font-size: 0.9em;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
         }
         
         footer {
@@ -394,6 +611,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             
             button {
                 width: 100%;
+            }
+
+            .viewer-layout {
+                flex-direction: column;
+            }
+
+            .viewer-scroll {
+                min-height: 0;
+            }
+
+            .viewer-controls {
+                flex-direction: row;
+                flex-wrap: wrap;
+            }
+
+            .viewer-controls button {
+                width: auto;
+                flex: 1;
+                padding: 10px;
             }
         }
     </style>
@@ -454,19 +690,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     <div class="gallery" id="gallery">
                         <?php foreach ($images as $image): ?>
                             <div class="gallery-item">
-                                <img src="<?php echo htmlspecialchars($image['image_path']); ?>" alt="Regal Bild">
+                                <button type="button" class="gallery-image" aria-label="Bild in voller Größe öffnen"
+                                    data-image-id="<?php echo (int)$image['id']; ?>"
+                                    data-rotation="<?php echo (int)$image['rotation']; ?>">
+                                    <img src="<?php echo htmlspecialchars($image['image_path']); ?>" alt="Regal Bild"
+                                        style="transform: rotate(<?php echo (int)$image['rotation']; ?>deg)">
+                                </button>
                                 <div class="image-info">
                                     <div class="image-date">
                                         <?php echo date('d.m.Y H:i', strtotime($image['created_at'])); ?>
                                     </div>
+                                    <div class="ocr-text"><?php
+                                        $ocr_text = $ocr_texts[$image['id']] ?? null;
+                                        if ($ocr_text === null) {
+                                            echo 'Texterkennung ausstehend';
+                                        } elseif ($ocr_text === '') {
+                                            echo 'Kein Text erkannt';
+                                        } else {
+                                            echo htmlspecialchars($ocr_text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                                        }
+                                    ?></div>
                                 </div>
-                                <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
-                                    <div class="actions">
-                                        <button class="btn-danger delete-image" data-image-id="<?php echo $image['id']; ?>">
-                                            🗑️ Löschen
-                                        </button>
-                                    </div>
-                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -482,6 +726,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             <p>&copy; 2026 Bookshelf - Regal: <?php echo htmlspecialchars($shelf['name']); ?></p>
         </footer>
     </div>
+
+    <dialog id="imageViewer" class="image-viewer" aria-label="Bildansicht">
+        <div class="viewer-layout">
+            <div class="viewer-scroll" id="viewerScroll" tabindex="0" aria-label="Bildbereich">
+                <div class="viewer-frame" id="viewerFrame">
+                    <img id="viewerImage" alt="Regal Bild">
+                    <div class="marks-layer" id="marksLayer" aria-hidden="true"></div>
+                    <div class="region-selection" id="regionSelection" hidden></div>
+                </div>
+            </div>
+            <div class="viewer-controls">
+                <button type="button" class="btn-secondary" id="zoomIn">Vergrößern +</button>
+                <button type="button" class="btn-secondary" id="zoomOut">Verkleinern −</button>
+                <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+                    <button type="button" class="btn-primary" id="rotateImage">↻ Drehen</button>
+                    <button type="button" class="btn-secondary" id="markMode" aria-pressed="false">✕ Markieren</button>
+                    <button type="button" class="btn-secondary" id="undoMark">Rückgängig</button>
+                    <button type="button" class="btn-secondary" id="removeRegion" aria-pressed="false">RM Bereich</button>
+                <?php endif; ?>
+                <div id="marksStatus" class="marks-status" role="status"></div>
+                <button type="button" class="btn-secondary" id="closeViewer">Schließen</button>
+            </div>
+        </div>
+    </dialog>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
@@ -594,32 +862,281 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
         });
         
-        // Delete Image Handler
-        $(document).on('click', '.delete-image', function() {
-            const imageId = $(this).data('image-id');
-            
-            if (!confirm('Möchten Sie dieses Bild wirklich löschen?')) {
-                return;
+        const viewer = document.getElementById('imageViewer');
+        const viewerImage = document.getElementById('viewerImage');
+        const viewerFrame = document.getElementById('viewerFrame');
+        const viewerScroll = document.getElementById('viewerScroll');
+        const marksLayer = document.getElementById('marksLayer');
+        const regionSelection = document.getElementById('regionSelection');
+        const marksStatus = document.getElementById('marksStatus');
+        const marksCsrf = <?php echo json_encode($_SESSION['marks_csrf']); ?>;
+        let selectedImage = null;
+        let rotation = 0;
+        let scale = 1;
+        let marks = [];
+        let markMode = '';
+        let marksBusy = false;
+        let marksReady = false;
+        let regionStart = null;
+        let markRequest = 0;
+
+        function displayedPoint(x, y) {
+            if (rotation === 90) return { x: 1 - y, y: x };
+            if (rotation === 180) return { x: 1 - x, y: 1 - y };
+            if (rotation === 270) return { x: y, y: 1 - x };
+            return { x, y };
+        }
+
+        function originalPoint(x, y) {
+            if (rotation === 90) return { x: y, y: 1 - x };
+            if (rotation === 180) return { x: 1 - x, y: 1 - y };
+            if (rotation === 270) return { x: 1 - y, y: x };
+            return { x, y };
+        }
+
+        function renderMarks() {
+            marksLayer.replaceChildren();
+            if (!marksReady) return;
+            const users = new Map();
+            marks.forEach(function(mark) {
+                const point = displayedPoint(Number(mark.x), Number(mark.y));
+                const color = /^#[0-9a-f]{6}$/i.test(mark.marker_color) ? mark.marker_color : '#e74c3c';
+                const cross = document.createElement('span');
+                cross.className = 'image-mark';
+                cross.style.left = (point.x * 100) + '%';
+                cross.style.top = (point.y * 100) + '%';
+                cross.style.color = color;
+                cross.textContent = '✕';
+                marksLayer.appendChild(cross);
+                users.set(mark.user_name + ' (' + color + ')', color);
+            });
+            marksStatus.replaceChildren();
+            users.forEach(function(color, name) {
+                const entry = document.createElement('div');
+                entry.textContent = '✕ ' + name;
+                entry.style.color = color;
+                marksStatus.appendChild(entry);
+            });
+            if (!users.size) marksStatus.textContent = 'Keine Markierungen';
+        }
+
+        function updateMarkControls() {
+            $('#markMode, #undoMark, #removeRegion').prop('disabled', marksBusy || !marksReady);
+            $('#rotateImage').prop('disabled', marksBusy);
+            $('#closeViewer').prop('disabled', marksBusy);
+            $('#markMode').attr('aria-pressed', markMode === 'mark' ? 'true' : 'false');
+            $('#removeRegion').attr('aria-pressed', markMode === 'region' ? 'true' : 'false');
+            viewerFrame.classList.toggle('marking', !!markMode && !marksBusy && marksReady);
+        }
+
+        function requestMarks(action, data) {
+            if (!selectedImage || marksBusy) return;
+            const image = selectedImage;
+            const requestId = ++markRequest;
+            marksBusy = true;
+            updateMarkControls();
+            $.ajax({
+                url: 'shelf.php?id=' + shelf_id,
+                method: 'POST',
+                dataType: 'json',
+                data: Object.assign({
+                    action: action,
+                    image_id: image.dataset.imageId,
+                    rotation: rotation,
+                    csrf: marksCsrf
+                }, data),
+                success: function(response) {
+                    if (requestId !== markRequest || selectedImage !== image) return;
+                    if (!response.success || !Array.isArray(response.marks)) {
+                        marksReady = false;
+                        marksStatus.textContent = response.error || 'Fehler beim Laden der Markierungen';
+                        return;
+                    }
+                    marks = response.marks;
+                    rotation = Number(response.rotation);
+                    image.dataset.rotation = rotation;
+                    image.querySelector('img').style.transform = `rotate(${rotation}deg)`;
+                    marksReady = true;
+                    renderViewer();
+                    if (!viewerImage.naturalWidth) renderMarks();
+                },
+                error: function() {
+                    if (requestId !== markRequest || selectedImage !== image) return;
+                    marksReady = false;
+                    marksStatus.textContent = 'Verbindungsfehler bei den Markierungen. Bild erneut öffnen.';
+                },
+                complete: function() {
+                    if (requestId !== markRequest) return;
+                    marksBusy = false;
+                    updateMarkControls();
+                }
+            });
+        }
+
+        function pointerPoint(event) {
+            const rect = viewerFrame.getBoundingClientRect();
+            return {
+                x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+                y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+            };
+        }
+
+        function setMarkMode(next) {
+            markMode = markMode === next ? '' : next;
+            regionStart = null;
+            regionSelection.hidden = true;
+            updateMarkControls();
+        }
+
+        $('#markMode').on('click', function() { setMarkMode('mark'); });
+        $('#removeRegion').on('click', function() { setMarkMode('region'); });
+        $('#undoMark').on('click', function() { requestMarks('undo_mark', {}); });
+
+        viewerFrame.addEventListener('pointerdown', function(event) {
+            if (!markMode || marksBusy || !marksReady || event.button !== 0) return;
+            event.preventDefault();
+            const point = pointerPoint(event);
+            if (markMode === 'mark') {
+                requestMarks('add_mark', originalPoint(point.x, point.y));
+            } else {
+                regionStart = point;
+                viewerFrame.setPointerCapture(event.pointerId);
             }
-            
+        });
+
+        viewerFrame.addEventListener('pointermove', function(event) {
+            if (!regionStart) return;
+            const point = pointerPoint(event);
+            regionSelection.hidden = false;
+            regionSelection.style.left = (Math.min(regionStart.x, point.x) * 100) + '%';
+            regionSelection.style.top = (Math.min(regionStart.y, point.y) * 100) + '%';
+            regionSelection.style.width = (Math.abs(regionStart.x - point.x) * 100) + '%';
+            regionSelection.style.height = (Math.abs(regionStart.y - point.y) * 100) + '%';
+        });
+
+        viewerFrame.addEventListener('pointerup', function(event) {
+            if (!regionStart) return;
+            const end = pointerPoint(event);
+            const start = originalPoint(regionStart.x, regionStart.y);
+            const finish = originalPoint(end.x, end.y);
+            regionStart = null;
+            regionSelection.hidden = true;
+            if (Math.abs(start.x - finish.x) < 0.001 || Math.abs(start.y - finish.y) < 0.001) return;
+            requestMarks('remove_marks', {
+                x1: Math.min(start.x, finish.x),
+                y1: Math.min(start.y, finish.y),
+                x2: Math.max(start.x, finish.x),
+                y2: Math.max(start.y, finish.y)
+            });
+        });
+
+        viewerFrame.addEventListener('pointercancel', function() {
+            regionStart = null;
+            regionSelection.hidden = true;
+        });
+
+        function renderViewer() {
+            if (!viewerImage.naturalWidth || !viewerImage.naturalHeight) return;
+            const width = viewerImage.naturalWidth * scale;
+            const height = viewerImage.naturalHeight * scale;
+            const sideways = rotation % 180 !== 0;
+            viewerFrame.style.width = (sideways ? height : width) + 'px';
+            viewerFrame.style.height = (sideways ? width : height) + 'px';
+            viewerImage.style.width = width + 'px';
+            viewerImage.style.height = height + 'px';
+            viewerImage.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+            renderMarks();
+        }
+
+        $('.gallery-image').on('click', function() {
+            selectedImage = this;
+            rotation = Number(this.dataset.rotation);
+            marks = [];
+            marksReady = false;
+            markMode = '';
+            marksStatus.textContent = 'Markierungen werden geladen...';
+            marksLayer.replaceChildren();
+            regionStart = null;
+            regionSelection.hidden = true;
+            viewerImage.onload = function() {
+                const sideways = rotation % 180 !== 0;
+                const width = sideways ? viewerImage.naturalHeight : viewerImage.naturalWidth;
+                const height = sideways ? viewerImage.naturalWidth : viewerImage.naturalHeight;
+                scale = Math.min(1, viewerScroll.clientWidth / width, viewerScroll.clientHeight / height);
+                renderViewer();
+            };
+            viewerImage.onerror = function() {
+                viewer.close();
+                showMessage('Bild konnte nicht geladen werden', 'error');
+            };
+            viewer.showModal();
+            viewerImage.src = this.querySelector('img').src;
+            requestMarks('list_marks', {});
+        });
+
+        $('#zoomIn').on('click', function() {
+            scale = Math.min(scale * 1.25, 8);
+            renderViewer();
+        });
+
+        $('#zoomOut').on('click', function() {
+            scale = Math.max(scale / 1.25, 0.01);
+            renderViewer();
+        });
+
+        $('#closeViewer').on('click', function() {
+            if (!marksBusy) viewer.close();
+        });
+
+        viewer.addEventListener('cancel', function(event) {
+            if (marksBusy) event.preventDefault();
+        });
+
+        viewer.addEventListener('close', function() {
+            markRequest++;
+            marksBusy = false;
+            marksReady = false;
+            selectedImage = null;
+            regionStart = null;
+            regionSelection.hidden = true;
+            updateMarkControls();
+        });
+
+        $('#rotateImage').on('click', function() {
+            if (marksBusy) return;
+            const image = selectedImage;
+            marksBusy = true;
+            regionStart = null;
+            regionSelection.hidden = true;
+            updateMarkControls();
             $.ajax({
                 url: 'shelf.php?id=' + shelf_id,
                 method: 'POST',
                 data: {
-                    action: 'delete_image',
-                    image_id: imageId
+                    action: 'rotate_image',
+                    image_id: image.dataset.imageId
                 },
                 dataType: 'json',
                 success: function(response) {
                     if (response.success) {
-                        showMessage('Bild gelöscht', 'success');
-                        setTimeout(() => location.reload(), 1500);
+                        const updatedRotation = Number(response.rotation);
+                        image.dataset.rotation = updatedRotation;
+                        image.querySelector('img').style.transform = `rotate(${updatedRotation}deg)`;
+                        image.closest('.gallery-item').querySelector('.ocr-text').textContent = 'Texterkennung ausstehend';
+                        if (selectedImage === image) {
+                            rotation = updatedRotation;
+                            renderViewer();
+                        }
                     } else {
-                        showMessage(response.error || 'Fehler beim Löschen', 'error');
+                        alert(response.error || 'Fehler beim Drehen');
                     }
                 },
                 error: function() {
-                    showMessage('Verbindungsfehler', 'error');
+                    alert('Verbindungsfehler beim Drehen');
+                },
+                complete: function() {
+                    marksBusy = false;
+                    updateMarkControls();
                 }
             });
         });

@@ -11,6 +11,7 @@ CREATE TABLE shelf_images (
     id INT AUTO_INCREMENT PRIMARY KEY,
     shelf_id INT NOT NULL,
     image_path VARCHAR(500) NOT NULL,
+    rotation SMALLINT NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (shelf_id) REFERENCES shelves(id) ON DELETE CASCADE
 )
@@ -23,7 +24,12 @@ CREATE TABLE shelf_images (
 | `id` | INT | Primary Key, Auto-Increment |
 | `shelf_id` | INT | Fremdschlüssel zu shelves.id |
 | `image_path` | VARCHAR(500) | Pfad zur Bilddatei (z.B. `uploads/shelf_1_image.jpg`) |
+| `rotation` | SMALLINT | Drehung im Uhrzeigersinn in Grad |
 | `created_at` | DATETIME | Upload-Zeitstempel |
+
+Bestehende Datenbanken benötigen einmalig die Migration
+`database/add_image_rotation.sql`. Bei neuen Installationen ist die Spalte
+bereits im Datenbankschema enthalten.
 
 **Besonderheiten:**
 - ✅ Foreign Key mit CASCADE DELETE (löscht Bilder beim Löschen des Regals)
@@ -151,7 +157,7 @@ GET /api/get_shelf_images.php?shelf_id=1
 ```
 1. Hole shelf_images Einträge via getShelfImages()
    ↓
-2. Baue <img src="..."> Tags mit image_path
+2. Baue <img src="..."> Tags mit image_path und wende rotation an
    ↓
 3. Zeige Galerie an
 ```
@@ -159,7 +165,7 @@ GET /api/get_shelf_images.php?shelf_id=1
 ### Bild löschen
 
 ```
-1. User klickt "Löschen" Button
+1. User öffnet "Bilder löschen" in der Regalübersicht und wählt ein Bild
    ↓
 2. deleteShelfImage($image_id) wird aufgerufen
    ↓
@@ -323,7 +329,7 @@ RETURNING image_path;
 - [ ] Bildminiaturen/Thumbnails
 - [ ] Bildkompression
 - [ ] Mehrsprachige Alt-Texte
-- [ ] Bildrotation/Bearbeitung
+- [ ] Weitere Bildbearbeitung
 - [ ] Galerie-Sortierung
 - [ ] Bilduntertitel
 - [ ] Bildmarkierungen (Favoriten, etc.)

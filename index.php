@@ -74,6 +74,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 echo json_encode(['success' => false, 'error' => 'Fehler beim Löschen des Regals']);
             }
             exit;
+
+        case 'delete_image':
+            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
+                exit;
+            }
+
+            $shelf_id = intval($_POST['shelf_id'] ?? 0);
+            $image_id = intval($_POST['image_id'] ?? 0);
+            $image = $image_id ? getShelfImageById($image_id) : null;
+            if (!$shelf_id || !$image || (int)$image['shelf_id'] !== $shelf_id) {
+                echo json_encode(['success' => false, 'error' => 'Bild nicht gefunden']);
+                exit;
+            }
+
+            $file_path = __DIR__ . '/' . $image['image_path'];
+            if (file_exists($file_path) && !unlink($file_path)) {
+                echo json_encode(['success' => false, 'error' => 'Bilddatei konnte nicht gelöscht werden']);
+                exit;
+            }
+
+            if (deleteShelfImage($image_id)) {
+                echo json_encode(['success' => true, 'message' => 'Bild erfolgreich gelöscht']);
+            } else {
+                echo json_encode(['success' => false, 'error' => 'Fehler beim Löschen']);
+            }
+            exit;
             
         default:
             echo json_encode(['success' => false, 'error' => 'Unbekannte Aktion']);
@@ -249,6 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             margin-top: 15px;
             display: flex;
             gap: 10px;
+            flex-wrap: wrap;
         }
         
         .shelf-actions button,
@@ -277,7 +305,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             padding: 40px;
             color: #999;
         }
+
+        .image-management {
+            width: min(90vw, 600px);
+            max-height: 85vh;
+            margin: auto;
+            border: 0;
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .image-management::backdrop {
+            background: rgba(0, 0, 0, 0.7);
+        }
+
+        .image-management h2 {
+            margin-bottom: 15px;
+        }
+
+        .image-management-list {
+            list-style: none;
+            margin: 15px 0;
+        }
+
+        .image-management-list li {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 0;
+            border-bottom: 1px solid #e9ecef;
+        }
         
+        .management-thumbnail {
+            width: 64px;
+            height: 64px;
+            flex: 0 0 64px;
+            overflow: hidden;
+            background: #f8f9fa;
+        }
+
+        .management-thumbnail img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
         .alert {
             padding: 15px;
             border-radius: 5px;
@@ -362,6 +435,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         </footer>
     </div>
 
+    <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+    <dialog id="imageManagement" class="image-management" aria-labelledby="imageManagementTitle">
+        <h2 id="imageManagementTitle">Bilder löschen</h2>
+        <div id="imageManagementMessage" role="status"></div>
+        <ul id="imageManagementList" class="image-management-list"></ul>
+        <button type="button" class="btn-primary" id="closeImageManagement">Schließen</button>
+    </dialog>
+    <?php endif; ?>
+
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
         // Lade die Liste der Regale
@@ -428,6 +510,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     <button class="btn-danger delete-shelf" data-id="${shelfId}">🗑️ Löschen</button>
                 `;
             }
+
+            if (mode === 'edit' || mode === 'admin') {
+                buttons += `
+                    <button type="button" class="btn-danger manage-images" data-id="${shelfId}">🗑️ Bilder löschen</button>
+                `;
+            }
             
             buttons += `
                 </div>
@@ -435,6 +523,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             
             return buttons;
         }
+
+        const imageManagement = document.getElementById('imageManagement');
+        let managedShelfId = null;
+
+        $(document).on('click', '.manage-images', function() {
+            managedShelfId = $(this).data('id');
+            $('#imageManagementTitle').text('Bilder löschen: ' + $(this).closest('.shelf-card').find('h3').text());
+            imageManagement.showModal();
+            loadManagedImages(managedShelfId);
+        });
+
+        function loadManagedImages(shelfId) {
+            const message = $('#imageManagementMessage');
+            const list = $('#imageManagementList').empty();
+            message.text('Bilder werden geladen...');
+            $.ajax({
+                url: 'api/get_shelf_images.php',
+                data: { shelf_id: shelfId },
+                dataType: 'json',
+                success: function(response) {
+                    if (managedShelfId !== shelfId) return;
+                    if (!response.success) {
+                        message.text(response.error || 'Fehler beim Laden der Bilder');
+                        return;
+                    }
+                    message.text(response.images.length ? '' : 'Keine Bilder vorhanden.');
+                    response.images.forEach(function(image, index) {
+                        const item = $('<li>');
+                        const thumbnail = $('<span class="management-thumbnail">').appendTo(item);
+                        $('<img alt="">').attr('src', image.image_path)
+                            .css('transform', 'rotate(' + Number(image.rotation) + 'deg)').appendTo(thumbnail);
+                        $('<span>').text('Bild ' + (index + 1) + ' · ' + formatDate(image.created_at)).appendTo(item);
+                        $('<button type="button" class="btn-danger">Löschen</button>')
+                            .attr('aria-label', 'Bild ' + (index + 1) + ' vom ' + formatDate(image.created_at) + ' löschen')
+                            .on('click', function() {
+                                deleteManagedImage(shelfId, image.id, this);
+                            }).appendTo(item);
+                        list.append(item);
+                    });
+                },
+                error: function() {
+                    if (managedShelfId === shelfId) message.text('Verbindungsfehler beim Laden der Bilder');
+                }
+            });
+        }
+
+        function deleteManagedImage(shelfId, imageId, button) {
+            if (!confirm('Möchten Sie dieses Bild wirklich löschen?')) return;
+            button.disabled = true;
+            $.ajax({
+                url: 'index.php',
+                method: 'POST',
+                data: { action: 'delete_image', shelf_id: shelfId, image_id: imageId },
+                dataType: 'json',
+                success: function(response) {
+                    if (managedShelfId !== shelfId) return;
+                    if (response.success) {
+                        loadManagedImages(shelfId);
+                    } else {
+                        $('#imageManagementMessage').text(response.error || 'Fehler beim Löschen');
+                        button.disabled = false;
+                    }
+                },
+                error: function() {
+                    if (managedShelfId === shelfId) {
+                        $('#imageManagementMessage').text('Verbindungsfehler beim Löschen');
+                        button.disabled = false;
+                    }
+                }
+            });
+        }
+
+        $('#closeImageManagement').on('click', function() {
+            imageManagement.close();
+        });
 
         // Lösche Regal
         function attachDeleteHandlers() {

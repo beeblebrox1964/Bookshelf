@@ -7,8 +7,11 @@ Dokumentation für die neue Shelf-Detail-Seite mit Bildverwaltung und Kamerasupp
 Die neue `shelf.php` Datei ermöglicht es Benutzern, ein einzelnes Regal zu öffnen und:
 - 📸 Bilder mit der Kamera aufzunehmen (Smartphone)
 - 📁 Bilder von der Galerie hochzuladen
-- 🗑️ Bilder zu löschen
-- 📷 Eine Galerie aller Bilder anzuschauen
+- 📷 Eine Galerie aller Bilder anzuschauen und zu vergrößern
+- ↻ Bilder dauerhaft in der Anwendung zu drehen
+
+Einzelne Bilder werden in der Regalübersicht über "Bilder löschen" verwaltet,
+nicht direkt in der Galerie.
 
 ## Features
 
@@ -34,11 +37,80 @@ Mehrere Möglichkeiten zum Upload:
 - Dateiname: `shelf_{shelf_id}_{timestamp}.{ext}`
 - Datei wird gelöscht, wenn Bild aus DB gelöscht wird
 - Galerie zeigt alle Bilder mit Datum
+- Die Drehung wird in der Datenbank gespeichert; die Originaldatei bleibt unverändert.
+- Für bestehende Datenbanken muss `database/add_image_rotation.sql` einmalig ausgeführt werden.
+  Neue Installationen erhalten die Spalte über `database/create_shelves_table.sql`.
 
 ### 5. Zugriffskontrolle
 - **View Mode** - Kann nur Bilder anschauen
-- **Edit Mode** - Kann Bilder hochladen und löschen
+- **Edit Mode** - Kann Bilder hochladen, drehen und in der Regalübersicht löschen
 - **Admin Mode** - Vollständiger Zugriff + Regal löschen
+
+## Bücher markieren
+
+Edit- und Admin-Benutzer können in der Bildansicht über "Markieren" Kreuze
+setzen. "Rückgängig" entfernt die eigene zuletzt verbleibende Markierung.
+"RM Bereich" aktiviert die Auswahl eines Rechtecks per Maus oder Touch und
+entfernt die eigenen Markierungen darin. Erneutes Anklicken beendet den Modus.
+Alle Benutzer sehen alle Kreuze und eine Legende mit Name und Farbe. Die Kreuze
+bleiben beim Zoomen und Drehen an ihrer Position auf dem Bild. Beim Löschen des
+Bildes oder Regals werden auch seine Markierungen gelöscht.
+
+Für bestehende Datenbanken `database/add_image_marks.sql` einmalig ausführen.
+Neue Installationen verwenden das vollständige Schema in
+`database/create_shelves_table.sql`. Die Migration ergänzt in `access_modes`
+die Spalten `user_name` und `marker_color` und weist vorhandenen Zugängen
+Platzhalternamen und Farben zu. Namen und Farben können anschließend in der
+Datenbank angepasst werden; Farben müssen dem Format `#RRGGBB` entsprechen.
+Jede Person benötigt einen eigenen eindeutigen Mode-Code in `mode_id` und einen
+eigenen Datensatz mit Name, Farbe und `mode_name` (`view`, `edit` oder `admin`).
+Der Code bleibt das Zugangsmittel; es gibt keine zusätzliche Passwortanmeldung
+oder Benutzerverwaltung in der Oberfläche. Gemeinsam genutzte Codes gelten
+als ein Benutzer. Die Markierungen beeinflussen die OCR derzeit nicht.
+
+## Texterkennung auf dem PC
+
+Der OCR-Worker lädt ausstehende Bilder über HTTPS, führt Tesseract lokal aus und
+speichert den erkannten Text beim jeweiligen Bild. Die Galerie zeigt den Text
+unter dem Bild. Die Originaldatei bleibt unverändert. Ein leeres Ergebnis zählt
+als verarbeitet; bei einer Drehung wird das Ergebnis verworfen und das Bild
+erneut vorgemerkt.
+
+### Server vorbereiten
+
+1. Bei bestehenden Datenbanken `database/add_image_rotation.sql` ausführen,
+   falls die Spalte `rotation` noch nicht vorhanden ist.
+2. `database/add_image_ocr.sql` einmalig ausführen. Neue Installationen verwenden
+   stattdessen das vollständige Schema in `database/create_shelves_table.sql`.
+3. Ein zufälliges Worker-Token mit mindestens 32 Zeichen erzeugen und es als
+   `BOOKSHELF_OCR_TOKEN` in der Umgebung des PHP-Prozesses konfigurieren.
+   Das Token nicht in Dateien im Repository oder in URLs speichern.
+4. HTTPS aktivieren. Hinter einem Reverse Proxy muss der Webserver PHP den
+   HTTPS-Status über `HTTPS` mitteilen.
+
+Das separate Token erlaubt dem Worker, alle ausstehenden Bilder herunterzuladen
+und OCR-Ergebnisse zu schreiben. Es sollte nur dem Worker bekannt sein.
+
+### Worker starten
+
+Python 3.11 oder neuer, `uv` und Tesseract mit den Sprachdaten `deu` und `eng`
+auf dem PC installieren. Einmalig im Projektverzeichnis `uv venv .venv` ausführen.
+Pillow wird beim Start über die Script-Abhängigkeiten bereitgestellt.
+Das gleiche Token wie auf dem Server in der PC-Umgebung setzen, zum Beispiel
+in PowerShell:
+
+```powershell
+$env:BOOKSHELF_OCR_TOKEN = Read-Host "OCR-Token"
+uv run ocr_worker.py --url https://example.com/bookshelf/api/ocr.php
+```
+
+Der Worker verarbeitet die beim Start ausstehenden Bilder und beendet sich.
+Mit `--watch --interval 60` prüft er alle 60 Sekunden erneut. Falls Tesseract
+nicht im Suchpfad liegt, den vollständigen Pfad mit `--tesseract` angeben.
+Andere installierte Sprachdaten lassen sich mit `--languages` auswählen.
+Fehlgeschlagene Bilder bleiben ausstehend und werden beim nächsten Lauf erneut
+versucht. Während der Verarbeitung gedrehte oder gelöschte Bilder werden nicht
+mit einem veralteten Ergebnis überschrieben.
 
 ## URL-Struktur
 
@@ -105,13 +177,13 @@ showMessage('Fehler beim Upload', 'error');
 
 ### Bild löschen
 ```
-1. Benutzer klickt "Löschen" Button
+1. Benutzer öffnet "Bilder löschen" beim Regal in der Übersicht
    ↓
 2. Bestätigung wird angefordert
    ↓
 3. AJAX POST mit action=delete_image
    ↓
-4. shelf.php löscht Datei vom Server
+4. index.php löscht Datei vom Server
    ↓
 5. Datenbankeintragg wird gelöscht
    ↓
