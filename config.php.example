@@ -1,0 +1,11 @@
+<?php
+/**
+ * Vorlage für config.php (config.php liegt nicht im Repository).
+ * Enthält nur Konfiguration, keine Funktionen. Funktionen gehören in common.php.
+ */
+
+define('DB_HOST', 'localhost');
+define('DB_USER', 'bookshelf_user');
+define('DB_PASS', 'change_me');
+define('DB_NAME', 'bookshelf');
+define('DEBUG_MODE', false);

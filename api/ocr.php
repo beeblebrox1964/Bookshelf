@@ -2,7 +2,7 @@
 /**
  * Token-authentifizierte Schnittstelle für den lokalen OCR-Worker.
  */
-require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../common.php';
 
 function ocrResponse($status, $data) {
     http_response_code($status);

@@ -73,8 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 echo json_encode(['success' => false, 'error' => 'Ort und Name sind erforderlich']);
                 exit;
             }
-            if (mb_strlen($ort) > 255 || mb_strlen($name) > 255) {
-                echo json_encode(['success' => false, 'error' => 'Ort und Name dürfen höchstens 255 Zeichen lang sein']);
+            // Zeichenzahl ohne mbstring prüfen; ungültiges UTF-8 liefert false
+            if (!preg_match('/^.{1,255}$/su', $ort) || !preg_match('/^.{1,255}$/su', $name)) {
+                echo json_encode(['success' => false, 'error' => 'Ort und Name müssen gültiger Text mit höchstens 255 Zeichen sein']);
                 exit;
             }
 

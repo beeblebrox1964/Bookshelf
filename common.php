@@ -2,6 +2,7 @@
 /**
  * Gemeinsame Funktionen und Einstellungen der Bookshelf-Anwendung
  * Lädt config.php, das DB_HOST, DB_USER, DB_PASS, DB_NAME und DEBUG_MODE definiert.
+ * Funktionen gehören ausschließlich in diese Datei, nie in config.php.
  */
 
 require_once __DIR__ . '/config.php';
@@ -129,6 +130,18 @@ function updateShelf($id, $ort, $name, $images = null) {
 }
 
 /**
+ * Ändert Standort und Name eines Regals, ohne Bilder und letzten Besuch zu verändern
+ */
+function updateShelfDetails($id, $ort, $name) {
+    $stmt = getDBConnection()->prepare("UPDATE shelves SET ort = ?, name = ?, last_visit = last_visit WHERE id = ?");
+    $stmt->bind_param("ssi", $ort, $name, $id);
+    $success = $stmt->execute();
+    $stmt->close();
+
+    return $success;
+}
+
+/**
  * Löscht ein Regal
  */
 function deleteShelf($id) {
@@ -157,7 +170,7 @@ function getShelfById($id) {
  * Holt alle Bilder für ein Regal
  */
 function getShelfImages($shelf_id) {
-    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, created_at FROM shelf_images WHERE shelf_id = ? ORDER BY created_at DESC");
+    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, rotation, created_at FROM shelf_images WHERE shelf_id = ? ORDER BY created_at DESC");
     $stmt->bind_param("i", $shelf_id);
     $stmt->execute();
     $result = $stmt->get_result();
@@ -217,7 +230,7 @@ function deleteShelfAllImages($shelf_id) {
  * Holt ein spezifisches Bild
  */
 function getShelfImageById($image_id) {
-    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, created_at FROM shelf_images WHERE id = ?");
+    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, rotation, created_at FROM shelf_images WHERE id = ?");
     $stmt->bind_param("i", $image_id);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();

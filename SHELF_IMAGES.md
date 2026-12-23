@@ -36,7 +36,7 @@ bereits im Datenbankschema enthalten.
 - ✅ Indizes auf `shelf_id` und `created_at` für schnelle Abfragen
 - ✅ UTF-8mb4 Encoding
 
-## Helper-Funktionen in config.php
+## Helper-Funktionen in common.php
 
 ### getShelfImages($shelf_id)
 Holt alle Bilder für ein Regal.
@@ -180,7 +180,7 @@ GET /api/get_shelf_images.php?shelf_id=1
 
 ```php
 <?php
-require_once 'config.php';
+require_once 'common.php';
 
 $shelf_id = 1;
 $images = getShelfImages($shelf_id);
@@ -195,7 +195,7 @@ foreach ($images as $image) {
 
 ```php
 <?php
-require_once 'config.php';
+require_once 'common.php';
 
 if ($_FILES['image']) {
     $file = $_FILES['image'];
@@ -226,7 +226,7 @@ if ($_FILES['image']) {
 
 ```php
 <?php
-require_once 'config.php';
+require_once 'common.php';
 
 $shelf = getShelfById(1);
 $images = getShelfImages(1);
@@ -292,8 +292,8 @@ RETURNING image_path;
 ## Sicherheit
 
 ✅ **SQL Injection Prevention** - Prepared Statements
-✅ **File Type Validation** - ALLOWED_MIME_TYPES in config.php
-✅ **File Size Limits** - MAX_FILE_SIZE in config.php
+✅ **File Type Validation** - ALLOWED_MIME_TYPES (Standard in common.php, in config.php überschreibbar)
+✅ **File Size Limits** - MAX_FILE_SIZE (Standard in common.php, in config.php überschreibbar)
 ✅ **Path Traversal Protection** - Verwendung von consistent path patterns
 ✅ **Foreign Key Constraints** - Referenzielle Integrität
 

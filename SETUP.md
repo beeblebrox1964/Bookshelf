@@ -13,10 +13,10 @@ Schritt-für-Schritt Anleitung zur Installation und Konfiguration von Bookshelf.
 
 ### Schritt 1: Datenbankverbindung konfigurieren
 
-**WICHTIG**: Die Datei `config.php` sollte außerhalb von Git versioniert werden!
+**WICHTIG**: Die Datei `config.php` liegt nicht im Repository und enthält ausschließlich Konfiguration. Funktionen und gemeinsame Einstellungen gehören in `common.php`, nie in `config.php`.
 
 ```bash
-# Kopiere config.php in eine sichere Lokation oder ändere folgende Werte:
+# Kopiere config.php.example nach config.php und ändere folgende Werte:
 ```
 
 Öffne `config.php` und aktualisiere:

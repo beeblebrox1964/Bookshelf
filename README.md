@@ -15,7 +15,9 @@ Eine PHP-basierte Webanwendung zur Verwaltung von Bücherregalen mit mode_code-b
 ```
 bookshelf/
 ├── index.php                 # Hauptseite mit Regal-Verwaltung
-├── config.php               # Datenbankkonfiguration (produziert außerhalb git)
+├── common.php               # Alle Funktionen und gemeinsamen Einstellungen (im Repository)
+├── config.php               # Nur Konfiguration, keine Funktionen (außerhalb git)
+├── config.php.example       # Vorlage für config.php
 ├── .htaccess                # Apache-Konfiguration
 ├── database/
 │   └── create_shelves_table.sql   # Datenbank-Setup
@@ -52,9 +54,15 @@ INSERT INTO access_modes (mode_id, mode_name, is_active) VALUES
 ('your_admin_mode_code_here', 'admin', TRUE);
 ```
 
-### 3. config.php anpassen (außerhalb git!)
+### 3. config.php anlegen (außerhalb git!)
 
-Passe die Datenbank-Zugangsdaten in `config.php` an:
+Kopiere `config.php.example` nach `config.php` und passe die Datenbank-Zugangsdaten an.
+
+> [!IMPORTANT]
+> `config.php` enthält ausschließlich Konfiguration (Zugangsdaten, `DEBUG_MODE`) und
+> liegt nicht im Repository. Neue Funktionen und gemeinsame Einstellungen gehören in
+> `common.php`, nie in `config.php`. Funktionen in `config.php` würden auf dem Server
+> nicht mit dem Code aktualisiert und fehlen dort dann.
 
 ```php
 define('DB_HOST', 'localhost');
@@ -118,6 +126,14 @@ Ruft alle Regale ab.
 action=add_shelf
 ort=Wohnzimmer
 name=Science Fiction
+```
+
+#### Regal ändern (edit/admin)
+```
+action=update_shelf
+id=1
+ort=Schlafzimmer
+name=Klassiker
 ```
 
 #### Regal löschen (admin only)
