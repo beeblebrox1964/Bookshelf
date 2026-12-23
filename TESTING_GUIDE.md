@@ -314,7 +314,7 @@ INSERT INTO shelves (name, ort) VALUES
 #### Test F5: Bildansicht und Drehung
 
 1. Öffne im Edit Mode ein Bild in der Galerie.
-2. Vergrößere und verkleinere das Bild und drehe es um 90 Grad.
+2. Vergrößere und verkleinere das Bild und drehe es mit "Links" und "Rechts" jeweils um 90 Grad.
 3. Schließe die Ansicht und lade die Seite neu.
 4. Öffne dasselbe Bild im View Mode.
 
@@ -322,7 +322,8 @@ INSERT INTO shelves (name, ort) VALUES
 - ✅ Ein Klick auf das Bild öffnet die Ansicht ohne Löschdialog.
 - ✅ Das Bild kann gezoomt und im Bildbereich gescrollt werden.
 - ✅ Die Drehung bleibt nach dem Neuladen und im View Mode erhalten.
-- ✅ Im View Mode gibt es keinen Drehknopf; ein direkter Drehrequest wird abgelehnt.
+- ✅ Die Vorschaubilder in der Galerie zeigen bei 90 und 270 Grad ebenfalls die richtige Ausrichtung.
+- ✅ Im View Mode gibt es keine Drehknöpfe; ein direkter Drehrequest wird abgelehnt.
 - ✅ Nach vier Drehungen ist die ursprüngliche Ausrichtung wiederhergestellt.
 
 #### Test F6: Bücher markieren

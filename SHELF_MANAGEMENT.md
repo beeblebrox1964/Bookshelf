@@ -52,7 +52,10 @@ Edit- und Admin-Benutzer können in der Bildansicht über "Markieren" Kreuze
 setzen. "Rückgängig" entfernt die eigene zuletzt verbleibende Markierung.
 "RM Bereich" aktiviert die Auswahl eines Rechtecks per Maus oder Touch und
 entfernt die eigenen Markierungen darin. Erneutes Anklicken beendet den Modus.
-Alle Benutzer sehen alle Kreuze und eine Legende mit Name und Farbe. Die Kreuze
+Alle Benutzer sehen alle Kreuze und eine Legende mit Name und Farbe. Die
+Galerie zeigt zu jedem Bild die Anzahl der Markierungen und die Kreuze im
+Vorschaubild; dafür wird das Vorschaubild vollständig statt zugeschnitten
+angezeigt. Die Kreuze
 bleiben beim Zoomen und Drehen an ihrer Position auf dem Bild. Beim Löschen des
 Bildes oder Regals werden auch seine Markierungen gelöscht.
 

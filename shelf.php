@@ -56,6 +56,25 @@ while ($row = $ocr_result->fetch_assoc()) {
 }
 $stmt->close();
 
+$stmt = getDBConnection()->prepare(
+    "SELECT m.image_id, m.x, m.y, a.user_name, a.marker_color
+     FROM image_marks m JOIN access_modes a ON a.id = m.user_id
+     WHERE m.shelf_id = ? ORDER BY m.image_id, m.user_id, m.mark_no"
+);
+$stmt->bind_param("i", $shelf_id);
+$stmt->execute();
+$marks_result = $stmt->get_result();
+$initial_marks = [];
+while ($row = $marks_result->fetch_assoc()) {
+    $initial_marks[(int)$row['image_id']][] = [
+        'x' => (float)$row['x'],
+        'y' => (float)$row['y'],
+        'user_name' => $row['user_name'],
+        'marker_color' => $row['marker_color'],
+    ];
+}
+$stmt->close();
+
 // Behandle File-Upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['image'])) {
     header('Content-Type: application/json');
@@ -237,10 +256,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 exit;
             }
             
+            $direction = $_POST['direction'] ?? 'right';
+            if ($direction !== 'left' && $direction !== 'right') {
+                echo json_encode(['success' => false, 'error' => 'Ungültige Drehrichtung']);
+                exit;
+            }
+            $delta = $direction === 'left' ? 270 : 90;
             $stmt = getDBConnection()->prepare(
-                "UPDATE shelf_images SET rotation = MOD(rotation + 90, 360), ocr_text = NULL WHERE id = ? AND shelf_id = ?"
+                "UPDATE shelf_images SET rotation = MOD(rotation + ?, 360), ocr_text = NULL WHERE id = ? AND shelf_id = ?"
             );
-            $stmt->bind_param("ii", $image_id, $shelf_id);
+            $stmt->bind_param("iii", $delta, $image_id, $shelf_id);
             $rotated = $stmt->execute() && $stmt->affected_rows === 1;
             $stmt->close();
             if ($rotated) {
@@ -454,18 +479,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         
         .gallery-image {
             display: block;
+            position: relative;
             width: 100%;
-            height: 200px;
+            aspect-ratio: 1 / 1;
             padding: 0;
             overflow: hidden;
             background: #f8f9fa;
         }
 
         .gallery-item img {
+            position: absolute;
+            top: 0;
+            left: 0;
             width: 100%;
-            height: 200px;
-            object-fit: cover;
+            height: 100%;
+            object-fit: contain;
             display: block;
+        }
+
+        .thumb-marks {
+            position: absolute;
+            pointer-events: none;
+        }
+
+        .thumb-marks .image-mark {
+            font-size: 14px;
+        }
+
+        .mark-count {
+            font-size: 0.8em;
+            color: #666;
         }
 
         .image-viewer {
@@ -548,6 +591,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             display: flex;
             flex-direction: column;
             gap: 10px;
+        }
+
+        .viewer-rotate {
+            display: flex;
+            gap: 10px;
+        }
+
+        .viewer-rotate button {
+            flex: 1;
         }
         
         .empty-message {
@@ -695,11 +747,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                                     data-rotation="<?php echo (int)$image['rotation']; ?>">
                                     <img src="<?php echo htmlspecialchars($image['image_path']); ?>" alt="Regal Bild"
                                         style="transform: rotate(<?php echo (int)$image['rotation']; ?>deg)">
+                                    <span class="thumb-marks" aria-hidden="true"></span>
                                 </button>
                                 <div class="image-info">
                                     <div class="image-date">
                                         <?php echo date('d.m.Y H:i', strtotime($image['created_at'])); ?>
                                     </div>
+                                    <div class="mark-count"></div>
                                     <div class="ocr-text"><?php
                                         $ocr_text = $ocr_texts[$image['id']] ?? null;
                                         if ($ocr_text === null) {
@@ -740,7 +794,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 <button type="button" class="btn-secondary" id="zoomIn">Vergrößern +</button>
                 <button type="button" class="btn-secondary" id="zoomOut">Verkleinern −</button>
                 <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
-                    <button type="button" class="btn-primary" id="rotateImage">↻ Drehen</button>
+                    <div class="viewer-rotate">
+                        <button type="button" class="btn-primary rotate-image" data-direction="left" aria-label="Nach links drehen">↺ Links</button>
+                        <button type="button" class="btn-primary rotate-image" data-direction="right" aria-label="Nach rechts drehen">↻ Rechts</button>
+                    </div>
                     <button type="button" class="btn-secondary" id="markMode" aria-pressed="false">✕ Markieren</button>
                     <button type="button" class="btn-secondary" id="undoMark">Rückgängig</button>
                     <button type="button" class="btn-secondary" id="removeRegion" aria-pressed="false">RM Bereich</button>
@@ -870,6 +927,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         const regionSelection = document.getElementById('regionSelection');
         const marksStatus = document.getElementById('marksStatus');
         const marksCsrf = <?php echo json_encode($_SESSION['marks_csrf']); ?>;
+        const marksByImage = <?php echo json_encode((object)$initial_marks, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         let selectedImage = null;
         let rotation = 0;
         let scale = 1;
@@ -880,11 +938,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         let regionStart = null;
         let markRequest = 0;
 
-        function displayedPoint(x, y) {
-            if (rotation === 90) return { x: 1 - y, y: x };
-            if (rotation === 180) return { x: 1 - x, y: 1 - y };
-            if (rotation === 270) return { x: y, y: 1 - x };
+        function displayedPoint(x, y, rot = rotation) {
+            if (rot === 90) return { x: 1 - y, y: x };
+            if (rot === 180) return { x: 1 - x, y: 1 - y };
+            if (rot === 270) return { x: y, y: 1 - x };
             return { x, y };
+        }
+
+        function createCross(mark, point) {
+            const color = /^#[0-9a-f]{6}$/i.test(mark.marker_color) ? mark.marker_color : '#e74c3c';
+            const cross = document.createElement('span');
+            cross.className = 'image-mark';
+            cross.style.left = (point.x * 100) + '%';
+            cross.style.top = (point.y * 100) + '%';
+            cross.style.color = color;
+            cross.textContent = '✕';
+            return cross;
+        }
+
+        function renderThumb(button) {
+            const list = marksByImage[button.dataset.imageId] || [];
+            button.closest('.gallery-item').querySelector('.mark-count').textContent = 'Markierungen: ' + list.length;
+            const layer = button.querySelector('.thumb-marks');
+            const img = button.querySelector('img');
+            layer.replaceChildren();
+            if (!img.naturalWidth || !img.naturalHeight) return;
+            const rot = Number(button.dataset.rotation);
+            const sideways = rot % 180 !== 0;
+            const width = sideways ? img.naturalHeight : img.naturalWidth;
+            const height = sideways ? img.naturalWidth : img.naturalHeight;
+            const widthShare = Math.min(1, width / height);
+            const heightShare = Math.min(1, height / width);
+            layer.style.width = (widthShare * 100) + '%';
+            layer.style.height = (heightShare * 100) + '%';
+            layer.style.left = ((1 - widthShare) * 50) + '%';
+            layer.style.top = ((1 - heightShare) * 50) + '%';
+            list.forEach(function(mark) {
+                layer.appendChild(createCross(mark, displayedPoint(Number(mark.x), Number(mark.y), rot)));
+            });
         }
 
         function originalPoint(x, y) {
@@ -901,13 +992,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             marks.forEach(function(mark) {
                 const point = displayedPoint(Number(mark.x), Number(mark.y));
                 const color = /^#[0-9a-f]{6}$/i.test(mark.marker_color) ? mark.marker_color : '#e74c3c';
-                const cross = document.createElement('span');
-                cross.className = 'image-mark';
-                cross.style.left = (point.x * 100) + '%';
-                cross.style.top = (point.y * 100) + '%';
-                cross.style.color = color;
-                cross.textContent = '✕';
-                marksLayer.appendChild(cross);
+                marksLayer.appendChild(createCross(mark, point));
                 users.set(mark.user_name + ' (' + color + ')', color);
             });
             marksStatus.replaceChildren();
@@ -922,7 +1007,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         function updateMarkControls() {
             $('#markMode, #undoMark, #removeRegion').prop('disabled', marksBusy || !marksReady);
-            $('#rotateImage').prop('disabled', marksBusy);
+            $('.rotate-image').prop('disabled', marksBusy);
             $('#closeViewer').prop('disabled', marksBusy);
             $('#markMode').attr('aria-pressed', markMode === 'mark' ? 'true' : 'false');
             $('#removeRegion').attr('aria-pressed', markMode === 'region' ? 'true' : 'false');
@@ -953,9 +1038,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         return;
                     }
                     marks = response.marks;
+                    marksByImage[image.dataset.imageId] = marks;
                     rotation = Number(response.rotation);
                     image.dataset.rotation = rotation;
                     image.querySelector('img').style.transform = `rotate(${rotation}deg)`;
+                    renderThumb(image);
                     marksReady = true;
                     renderViewer();
                     if (!viewerImage.naturalWidth) renderMarks();
@@ -1102,8 +1189,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             updateMarkControls();
         });
 
-        $('#rotateImage').on('click', function() {
+        $('.rotate-image').on('click', function() {
             if (marksBusy) return;
+            const direction = this.dataset.direction;
             const image = selectedImage;
             marksBusy = true;
             regionStart = null;
@@ -1114,7 +1202,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 method: 'POST',
                 data: {
                     action: 'rotate_image',
-                    image_id: image.dataset.imageId
+                    image_id: image.dataset.imageId,
+                    direction: direction
                 },
                 dataType: 'json',
                 success: function(response) {
@@ -1122,6 +1211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         const updatedRotation = Number(response.rotation);
                         image.dataset.rotation = updatedRotation;
                         image.querySelector('img').style.transform = `rotate(${updatedRotation}deg)`;
+                        renderThumb(image);
                         image.closest('.gallery-item').querySelector('.ocr-text').textContent = 'Texterkennung ausstehend';
                         if (selectedImage === image) {
                             rotation = updatedRotation;
@@ -1139,6 +1229,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     updateMarkControls();
                 }
             });
+        });
+
+        document.querySelectorAll('.gallery-image').forEach(function(button) {
+            const img = button.querySelector('img');
+            renderThumb(button);
+            img.addEventListener('load', function() { renderThumb(button); });
         });
     </script>
 </body>
