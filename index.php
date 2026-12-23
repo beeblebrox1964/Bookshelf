@@ -55,6 +55,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             exit;
             
+        case 'update_shelf':
+            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
+                exit;
+            }
+
+            $id = intval($_POST['id'] ?? 0);
+            $ort = trim($_POST['ort'] ?? '');
+            $name = trim($_POST['name'] ?? '');
+
+            if (!$id || !getShelfById($id)) {
+                echo json_encode(['success' => false, 'error' => 'Regal nicht gefunden']);
+                exit;
+            }
+            if ($ort === '' || $name === '') {
+                echo json_encode(['success' => false, 'error' => 'Ort und Name sind erforderlich']);
+                exit;
+            }
+            if (mb_strlen($ort) > 255 || mb_strlen($name) > 255) {
+                echo json_encode(['success' => false, 'error' => 'Ort und Name dürfen höchstens 255 Zeichen lang sein']);
+                exit;
+            }
+
+            if (updateShelfDetails($id, $ort, $name)) {
+                echo json_encode(['success' => true, 'message' => 'Regal erfolgreich geändert']);
+            } else {
+                echo json_encode(['success' => false, 'error' => 'Fehler beim Ändern des Regals']);
+            }
+            exit;
+
         case 'delete_shelf':
             if ($current_mode !== 'admin') {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
@@ -442,11 +472,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         <ul id="imageManagementList" class="image-management-list"></ul>
         <button type="button" class="btn-primary" id="closeImageManagement">Schließen</button>
     </dialog>
+    <dialog id="editShelf" class="image-management" aria-labelledby="editShelfTitle">
+        <h2 id="editShelfTitle">Regal bearbeiten</h2>
+        <form id="editShelfForm">
+            <div id="editShelfMessage" role="status"></div>
+            <div class="form-group">
+                <label for="editOrt">Standort:</label>
+                <input type="text" id="editOrt" maxlength="255" required>
+            </div>
+            <div class="form-group">
+                <label for="editName">Regalname:</label>
+                <input type="text" id="editName" maxlength="255" required>
+            </div>
+            <div class="button-group">
+                <button type="submit" class="btn-primary">Speichern</button>
+                <button type="button" class="btn-primary" id="cancelEditShelf">Abbrechen</button>
+            </div>
+        </form>
+    </dialog>
     <?php endif; ?>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
         // Lade die Liste der Regale
+        let shelvesById = {};
         function loadShelves() {
             $.ajax({
                 url: 'api/get_shelves.php',
@@ -469,6 +518,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         function displayShelves(shelves) {
             const container = $('#shelvesList');
             container.empty();
+            shelvesById = {};
             
             if (shelves.length === 0) {
                 container.html('<div class="empty-message">Keine Regale vorhanden. Fügen Sie ein Regal hinzu!</div>');
@@ -476,6 +526,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             
             shelves.forEach(shelf => {
+                shelvesById[shelf.id] = shelf;
                 const mode_code = new URLSearchParams(window.location.search).get('mode_code') || '<?php echo htmlspecialchars($mode_code ?? ''); ?>';
                 const card = `
                     <div class="shelf-card">
@@ -513,6 +564,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
             if (mode === 'edit' || mode === 'admin') {
                 buttons += `
+                    <button type="button" class="btn-primary edit-shelf" data-id="${shelfId}">✏️ Bearbeiten</button>
                     <button type="button" class="btn-danger manage-images" data-id="${shelfId}">🗑️ Bilder löschen</button>
                 `;
             }
@@ -594,6 +646,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 }
             });
         }
+
+        const editShelf = document.getElementById('editShelf');
+        let editedShelfId = null;
+
+        $(document).on('click', '.edit-shelf', function() {
+            const shelf = shelvesById[$(this).data('id')];
+            if (!shelf) return;
+            editedShelfId = shelf.id;
+            $('#editOrt').val(shelf.ort);
+            $('#editName').val(shelf.name);
+            $('#editShelfMessage').empty();
+            editShelf.showModal();
+        });
+
+        $('#cancelEditShelf').on('click', function() {
+            editShelf.close();
+        });
+
+        $('#editShelfForm').on('submit', function(e) {
+            e.preventDefault();
+            const form = $(this);
+            const submit = form.find('[type="submit"]').prop('disabled', true);
+            $.ajax({
+                url: 'index.php',
+                method: 'POST',
+                data: {
+                    action: 'update_shelf',
+                    id: editedShelfId,
+                    ort: $('#editOrt').val(),
+                    name: $('#editName').val()
+                },
+                dataType: 'json',
+                success: function(response) {
+                    if (response.success) {
+                        editShelf.close();
+                        showMessage('Regal geändert', 'success');
+                        loadShelves();
+                    } else {
+                        $('#editShelfMessage').text(response.error || 'Fehler beim Ändern');
+                    }
+                },
+                error: function() {
+                    $('#editShelfMessage').text('Verbindungsfehler');
+                },
+                complete: function() {
+                    submit.prop('disabled', false);
+                }
+            });
+        });
 
         $('#closeImageManagement').on('click', function() {
             imageManagement.close();
