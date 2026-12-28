@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS shelf_images (
     image_path VARCHAR(500) NOT NULL COMMENT 'Path to image file (uploads/...)',
     rotation SMALLINT NOT NULL DEFAULT 0 COMMENT 'Clockwise rotation in degrees',
     ocr_text LONGTEXT DEFAULT NULL COMMENT 'Recognized text; NULL means pending',
+    taken_at DATETIME DEFAULT NULL COMMENT 'Capture date from EXIF, upload time as fallback',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT 'Upload timestamp',
     FOREIGN KEY (shelf_id) REFERENCES shelves(id) ON DELETE CASCADE,
     INDEX idx_shelf_id (shelf_id),

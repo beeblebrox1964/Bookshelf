@@ -79,11 +79,15 @@ $stmt->close();
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['image'])) {
     header('Content-Type: application/json');
     
+    if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+        echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
+        exit;
+    }
+    
     $file = $_FILES['image'];
     
-    // Validiere Dateityp
-    if (!in_array($file['type'], ALLOWED_MIME_TYPES)) {
-        echo json_encode(['success' => false, 'error' => 'Dateityp nicht erlaubt']);
+    if (!is_array($file['error'] ?? null) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        echo json_encode(['success' => false, 'error' => 'Fehler beim Hochladen der Datei']);
         exit;
     }
     
@@ -93,15 +97,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['image'])) {
         exit;
     }
     
-    // Generiere eindeutigen Dateinamen
-    $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-    $filename = 'shelf_' . $shelf_id . '_' . time() . '.' . $ext;
+    // Validiere Dateityp anhand des Dateiinhalts statt der Client-Angaben
+    $image_info = @getimagesize($file['tmp_name']);
+    $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+    $mime = $image_info['mime'] ?? '';
+    if (!in_array($mime, ALLOWED_MIME_TYPES, true) || !isset($extensions[$mime])) {
+        echo json_encode(['success' => false, 'error' => 'Dateityp nicht erlaubt']);
+        exit;
+    }
+    
+    // Eindeutiger Dateiname; time() allein kollidiert bei Uploads in derselben Sekunde
+    $filename = 'shelf_' . $shelf_id . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $extensions[$mime];
     $filepath = UPLOAD_DIR . $filename;
     
     // Verschiebe Datei
     if (move_uploaded_file($file['tmp_name'], $filepath)) {
-        // Speichere in Datenbank
-        if (addShelfImage($shelf_id, 'uploads/' . $filename)) {
+        // Speichere in Datenbank (Aufnahmedatum aus EXIF, sonst aktuelle Zeit)
+        if (addShelfImage($shelf_id, 'uploads/' . $filename, readImageTakenAt($filepath))) {
             echo json_encode(['success' => true, 'message' => 'Bild erfolgreich hochgeladen']);
         } else {
             unlink($filepath); // Lösche Datei bei DB-Fehler
@@ -593,12 +605,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             gap: 10px;
         }
 
-        .viewer-rotate {
+        .viewer-rotate,
+        .viewer-nav {
             display: flex;
             gap: 10px;
         }
 
-        .viewer-rotate button {
+        .viewer-rotate button,
+        .viewer-nav button {
             flex: 1;
         }
         
@@ -735,7 +749,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             </div>
             <?php endif; ?>
             
-            <div class="section">
+            <div class="section" id="galerie">
                 <h2>🖼️ Galerie</h2>
                 
                 <?php if ($image_count > 0): ?>
@@ -751,7 +765,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                                 </button>
                                 <div class="image-info">
                                     <div class="image-date">
-                                        <?php echo date('d.m.Y H:i', strtotime($image['created_at'])); ?>
+                                        <?php echo date('d.m.Y H:i', strtotime($image['taken_at'])); ?>
                                     </div>
                                     <div class="mark-count"></div>
                                     <div class="ocr-text"><?php
@@ -791,6 +805,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             </div>
             <div class="viewer-controls">
+                <div class="viewer-nav">
+                    <button type="button" class="btn-secondary" id="prevImage" aria-label="Vorheriges Bild">← Zurück</button>
+                    <button type="button" class="btn-secondary" id="nextImage" aria-label="Nächstes Bild">Weiter →</button>
+                </div>
+                <div id="imagePosition" class="marks-status" role="status"></div>
                 <button type="button" class="btn-secondary" id="zoomIn">Vergrößern +</button>
                 <button type="button" class="btn-secondary" id="zoomOut">Verkleinern −</button>
                 <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
@@ -834,10 +853,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             uploadImage(file);
         }
         
-        // Upload via AJAX
+        // Upload via AJAX; mehrere Uploads dürfen parallel laufen
+        let pendingUploads = 0;
+        let uploadedCount = 0;
+        let failedCount = 0;
+        let reloadTimer = null;
+
+        function finishUpload(error) {
+            pendingUploads--;
+            if (error) {
+                failedCount++;
+                showMessage(error, 'error');
+            }
+            if (pendingUploads > 0) return;
+
+            // Seite erst neu laden, wenn alle Uploads beendet sind, sonst bricht das Neuladen laufende ab
+            if (uploadedCount > 0 && failedCount === 0) {
+                showMessage(uploadedCount === 1 ? 'Bild erfolgreich hochgeladen' : uploadedCount + ' Bilder erfolgreich hochgeladen', 'success');
+                reloadTimer = setTimeout(() => location.reload(), 1500);
+            } else if (uploadedCount > 0) {
+                showMessage(uploadedCount + ' hochgeladen, ' + failedCount + ' fehlgeschlagen. Seite neu laden, um die Galerie zu aktualisieren.', 'error');
+            }
+            uploadedCount = 0;
+            failedCount = 0;
+        }
+
         function uploadImage(file) {
             const formData = new FormData();
             formData.append('image', file);
+            
+            clearTimeout(reloadTimer);
+            pendingUploads++;
             
             $.ajax({
                 url: 'shelf.php?id=' + shelf_id,
@@ -845,16 +891,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 data: formData,
                 processData: false,
                 contentType: false,
+                dataType: 'json',
                 success: function(response) {
                     if (response.success) {
-                        showMessage('Bild erfolgreich hochgeladen', 'success');
-                        setTimeout(() => location.reload(), 1500);
+                        uploadedCount++;
+                        finishUpload();
                     } else {
-                        showMessage(response.error || 'Fehler beim Upload', 'error');
+                        finishUpload(response.error || 'Fehler beim Upload');
                     }
                 },
                 error: function() {
-                    showMessage('Verbindungsfehler', 'error');
+                    finishUpload('Verbindungsfehler');
                 }
             });
         }
@@ -1005,7 +1052,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             if (!users.size) marksStatus.textContent = 'Keine Markierungen';
         }
 
+        const galleryImages = Array.from(document.querySelectorAll('.gallery-image'));
+
         function updateMarkControls() {
+            const index = galleryImages.indexOf(selectedImage);
+            $('#prevImage').prop('disabled', marksBusy || index <= 0);
+            $('#nextImage').prop('disabled', marksBusy || index < 0 || index >= galleryImages.length - 1);
+            $('#imagePosition').text(index >= 0 ? 'Bild ' + (index + 1) + ' von ' + galleryImages.length : '');
             $('#markMode, #undoMark, #removeRegion').prop('disabled', marksBusy || !marksReady);
             $('.rotate-image').prop('disabled', marksBusy);
             $('#closeViewer').prop('disabled', marksBusy);
@@ -1135,9 +1188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             renderMarks();
         }
 
-        $('.gallery-image').on('click', function() {
-            selectedImage = this;
-            rotation = Number(this.dataset.rotation);
+        function openImage(button) {
+            selectedImage = button;
+            rotation = Number(button.dataset.rotation);
             marks = [];
             marksReady = false;
             markMode = '';
@@ -1156,9 +1209,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 viewer.close();
                 showMessage('Bild konnte nicht geladen werden', 'error');
             };
-            viewer.showModal();
-            viewerImage.src = this.querySelector('img').src;
+            if (!viewer.open) viewer.showModal();
+            // Altes Bild entfernen, damit dessen Maße nicht für das neue verwendet werden
+            viewerImage.removeAttribute('src');
+            viewerImage.src = button.querySelector('img').src;
             requestMarks('list_marks', {});
+        }
+
+        $('.gallery-image').on('click', function() {
+            openImage(this);
+        });
+
+        $('#prevImage').on('click', function() {
+            const index = galleryImages.indexOf(selectedImage);
+            if (!marksBusy && index > 0) openImage(galleryImages[index - 1]);
+        });
+
+        $('#nextImage').on('click', function() {
+            const index = galleryImages.indexOf(selectedImage);
+            if (!marksBusy && index >= 0 && index < galleryImages.length - 1) openImage(galleryImages[index + 1]);
         });
 
         $('#zoomIn').on('click', function() {

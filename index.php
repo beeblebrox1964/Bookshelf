@@ -34,27 +34,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $action = $_POST['action'];
     
     switch ($action) {
-        case 'add_shelf':
-            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
-                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
-                exit;
-            }
-            
-            $ort = trim($_POST['ort'] ?? '');
-            $name = trim($_POST['name'] ?? '');
-            
-            if (!$ort || !$name) {
-                echo json_encode(['success' => false, 'error' => 'Ort und Name sind erforderlich']);
-                exit;
-            }
-            
-            if (addShelf($ort, $name)) {
-                echo json_encode(['success' => true, 'message' => 'Regal erfolgreich hinzugefügt']);
-            } else {
-                echo json_encode(['success' => false, 'error' => 'Fehler beim Hinzufügen des Regals']);
-            }
-            exit;
-            
         case 'update_shelf':
             if ($current_mode !== 'edit' && $current_mode !== 'admin') {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
@@ -86,26 +65,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             exit;
 
-        case 'delete_shelf':
-            if ($current_mode !== 'admin') {
-                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
-                exit;
-            }
-            
-            $id = intval($_POST['id'] ?? 0);
-            
-            if (!$id) {
-                echo json_encode(['success' => false, 'error' => 'Ungültige Regal-ID']);
-                exit;
-            }
-            
-            if (deleteShelf($id)) {
-                echo json_encode(['success' => true, 'message' => 'Regal erfolgreich gelöscht']);
-            } else {
-                echo json_encode(['success' => false, 'error' => 'Fehler beim Löschen des Regals']);
-            }
-            exit;
-
         case 'delete_image':
             if ($current_mode !== 'edit' && $current_mode !== 'admin') {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
@@ -130,6 +89,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 echo json_encode(['success' => true, 'message' => 'Bild erfolgreich gelöscht']);
             } else {
                 echo json_encode(['success' => false, 'error' => 'Fehler beim Löschen']);
+            }
+            exit;
+
+        case 'delete_images':
+            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
+                exit;
+            }
+
+            $shelf_id = intval($_POST['shelf_id'] ?? 0);
+            $raw_ids = $_POST['image_ids'] ?? null;
+            if (!$shelf_id || !is_array($raw_ids) || !$raw_ids || count($raw_ids) > 500) {
+                echo json_encode(['success' => false, 'error' => 'Keine gültige Bildauswahl']);
+                exit;
+            }
+
+            $image_ids = [];
+            foreach ($raw_ids as $raw_id) {
+                $image_id = filter_var($raw_id, FILTER_VALIDATE_INT);
+                if (!$image_id || $image_id < 1) {
+                    echo json_encode(['success' => false, 'error' => 'Keine gültige Bildauswahl']);
+                    exit;
+                }
+                $image_ids[$image_id] = true;
+            }
+
+            $deleted = 0;
+            $failed = 0;
+            foreach (array_keys($image_ids) as $image_id) {
+                $image = getShelfImageById($image_id);
+                if (!$image || (int)$image['shelf_id'] !== $shelf_id) {
+                    $failed++;
+                    continue;
+                }
+                $file_path = __DIR__ . '/' . $image['image_path'];
+                if (file_exists($file_path) && !unlink($file_path)) {
+                    $failed++;
+                    continue;
+                }
+                if (deleteShelfImage($image_id)) {
+                    $deleted++;
+                } else {
+                    $failed++;
+                }
+            }
+
+            if ($failed === 0) {
+                echo json_encode(['success' => true, 'deleted' => $deleted]);
+            } else {
+                echo json_encode([
+                    'success' => false,
+                    'deleted' => $deleted,
+                    'error' => $failed . ' von ' . ($deleted + $failed) . ' Bildern konnten nicht gelöscht werden',
+                ]);
             }
             exit;
             
@@ -331,6 +344,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             background: #5568d3;
         }
         
+        .shelf-table-wrapper {
+            overflow-x: auto;
+        }
+
+        .shelf-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .shelf-table th,
+        .shelf-table td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #e9ecef;
+            vertical-align: middle;
+        }
+
+        .shelf-table th {
+            color: #555;
+            background: #f8f9fa;
+            white-space: nowrap;
+        }
+
+        .shelf-table th.number,
+        .shelf-table td.number {
+            text-align: right;
+        }
+
+        .shelf-table a.shelf-link {
+            color: #5568d3;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .shelf-table a.shelf-link:hover {
+            text-decoration: underline;
+        }
+
+        .shelf-table .row-actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .shelf-table .row-actions button {
+            padding: 6px 10px;
+            font-size: 0.85em;
+        }
+
         .empty-message {
             text-align: center;
             padding: 40px;
@@ -362,10 +424,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         .image-management-list li {
             display: flex;
             align-items: center;
-            justify-content: space-between;
             gap: 10px;
             padding: 10px 0;
             border-bottom: 1px solid #e9ecef;
+        }
+
+        .image-management-list li > span:not(.management-thumbnail) {
+            flex: 1;
+        }
+
+        .image-management-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 15px 0 0;
+        }
+
+        .image-management-toolbar label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+        }
+
+        .image-management-list input[type="checkbox"],
+        .image-management-toolbar input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
         }
         
         .management-thumbnail {
@@ -434,31 +521,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             <?php endif; ?>
             
-            <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
-            <div class="section">
-                <h2>➕ Neues Regal hinzufügen</h2>
-                <form id="addShelfForm">
-                    <div class="form-group">
-                        <label for="ort">Standort:</label>
-                        <input type="text" id="ort" name="ort" placeholder="z.B. Wohnzimmer, Schlafzimmer..." required>
-                    </div>
-                    <div class="form-group">
-                        <label for="name">Regalname:</label>
-                        <input type="text" id="name" name="name" placeholder="z.B. Klassiker, Science Fiction..." required>
-                    </div>
-                    <div class="button-group">
-                        <button type="submit" class="btn-primary">Regal hinzufügen</button>
-                    </div>
-                </form>
-            </div>
-            <?php endif; ?>
-            
             <div class="section">
                 <h2>📖 Regale</h2>
-                <div id="shelvesList" class="shelves-grid">
+                <div id="shelvesList" class="shelf-table-wrapper">
                     <div class="empty-message">Laden...</div>
                 </div>
             </div>
+
+            <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+            <p><a href="pflege_shelft.php?mode_code=<?php echo urlencode($mode_code); ?>">➕ Regale anlegen<?php echo $current_mode === 'admin' ? ' und löschen' : ''; ?></a></p>
+            <?php endif; ?>
         </main>
 
         <footer>
@@ -470,6 +542,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <dialog id="imageManagement" class="image-management" aria-labelledby="imageManagementTitle">
         <h2 id="imageManagementTitle">Bilder löschen</h2>
         <div id="imageManagementMessage" role="status"></div>
+        <div class="image-management-toolbar" id="imageManagementToolbar" hidden>
+            <label><input type="checkbox" id="selectAllImages"> Alle auswählen</label>
+            <button type="button" class="btn-danger" id="deleteSelectedImages" disabled>Ausgewählte löschen</button>
+        </div>
         <ul id="imageManagementList" class="image-management-list"></ul>
         <button type="button" class="btn-primary" id="closeImageManagement">Schließen</button>
     </dialog>
@@ -496,6 +572,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
         // Lade die Liste der Regale
+        const mode = '<?php echo $current_mode; ?>';
         let shelvesById = {};
         function loadShelves() {
             $.ajax({
@@ -515,7 +592,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             });
         }
 
-        // Zeige Regale an
+        // Zeige Regale als Tabelle an
         function displayShelves(shelves) {
             const container = $('#shelvesList');
             container.empty();
@@ -526,63 +603,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 return;
             }
             
+            const mode_code = new URLSearchParams(window.location.search).get('mode_code') || '<?php echo htmlspecialchars($mode_code ?? ''); ?>';
+            const showActions = mode === 'edit' || mode === 'admin';
+            let rows = '';
             shelves.forEach(shelf => {
                 shelvesById[shelf.id] = shelf;
-                const mode_code = new URLSearchParams(window.location.search).get('mode_code') || '<?php echo htmlspecialchars($mode_code ?? ''); ?>';
-                const card = `
-                    <div class="shelf-card">
-                        <h3>${escapeHtml(shelf.name)}</h3>
-                        <p><strong>📍 Standort:</strong> ${escapeHtml(shelf.ort)}</p>
-                        <div class="meta">
-                            <p><strong>Erstellt:</strong> ${formatDate(shelf.created_at)}</p>
-                            <p><strong>Letzter Besuch:</strong> ${formatDate(shelf.last_visit)}</p>
-                        </div>
-                        ${getActionButtons(shelf.id, mode_code)}
-                    </div>
+                const href = 'shelf.php?id=' + encodeURIComponent(shelf.id) + '&mode_code=' + encodeURIComponent(mode_code) + '#galerie';
+                rows += `
+                    <tr>
+                        <td><a class="shelf-link" href="${href}">${escapeHtml(shelf.name)}</a></td>
+                        <td>${escapeHtml(shelf.ort)}</td>
+                        <td class="number">${shelf.image_count}</td>
+                        <td>${shelf.latest_image ? formatDate(shelf.latest_image) : '–'}</td>
+                        <td class="number">${shelf.mark_count}</td>
+                        ${showActions ? '<td>' + getActionButtons(shelf.id) + '</td>' : ''}
+                    </tr>
                 `;
-                container.append(card);
             });
             
-            attachDeleteHandlers();
+            container.html(`
+                <table class="shelf-table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Standort</th>
+                            <th class="number">Fotos</th>
+                            <th>Neuestes Foto</th>
+                            <th class="number">Markierungen</th>
+                            ${showActions ? '<th>Aktionen</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `);
         }
 
         // Hole Action-Buttons basierend auf Modus
-        function getActionButtons(shelfId, modeCode) {
-            const mode = '<?php echo $current_mode; ?>';
-            
-            let buttons = `
-                <div class="shelf-actions">
-                    <a href="shelf.php?id=${shelfId}&mode_code=${encodeURIComponent(modeCode)}" class="btn-primary" style="text-decoration: none; display: block; text-align: center;">
-                        📸 Bilder verwalten
-                    </a>
-            `;
-            
-            if (mode === 'admin') {
-                buttons += `
-                    <button class="btn-danger delete-shelf" data-id="${shelfId}">🗑️ Löschen</button>
-                `;
-            }
-
-            if (mode === 'edit' || mode === 'admin') {
-                buttons += `
+        function getActionButtons(shelfId) {
+            return `
+                <div class="row-actions">
                     <button type="button" class="btn-primary edit-shelf" data-id="${shelfId}">✏️ Bearbeiten</button>
                     <button type="button" class="btn-danger manage-images" data-id="${shelfId}">🗑️ Bilder löschen</button>
-                `;
-            }
-            
-            buttons += `
                 </div>
             `;
-            
-            return buttons;
         }
 
         const imageManagement = document.getElementById('imageManagement');
         let managedShelfId = null;
+        let managedNotice = '';
 
         $(document).on('click', '.manage-images', function() {
             managedShelfId = $(this).data('id');
-            $('#imageManagementTitle').text('Bilder löschen: ' + $(this).closest('.shelf-card').find('h3').text());
+            managedNotice = '';
+            $('#imageManagementTitle').text('Bilder löschen: ' + (shelvesById[managedShelfId] ? shelvesById[managedShelfId].name : ''));
             imageManagement.showModal();
             loadManagedImages(managedShelfId);
         });
@@ -591,6 +664,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             const message = $('#imageManagementMessage');
             const list = $('#imageManagementList').empty();
             message.text('Bilder werden geladen...');
+            $('#imageManagementToolbar').prop('hidden', true);
             $.ajax({
                 url: 'api/get_shelf_images.php',
                 data: { shelf_id: shelfId },
@@ -602,25 +676,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         return;
                     }
                     message.text(response.images.length ? '' : 'Keine Bilder vorhanden.');
+                    if (managedNotice) {
+                        message.text(managedNotice);
+                        managedNotice = '';
+                    }
+                    $('#imageManagementToolbar').prop('hidden', !response.images.length);
                     response.images.forEach(function(image, index) {
                         const item = $('<li>');
+                        const label = 'Bild ' + (index + 1) + ' vom ' + formatDate(image.taken_at);
+                        $('<input type="checkbox" class="select-image">')
+                            .val(image.id).attr('aria-label', label + ' auswählen').appendTo(item);
                         const thumbnail = $('<span class="management-thumbnail">').appendTo(item);
                         $('<img alt="">').attr('src', image.image_path)
                             .css('transform', 'rotate(' + Number(image.rotation) + 'deg)').appendTo(thumbnail);
-                        $('<span>').text('Bild ' + (index + 1) + ' · ' + formatDate(image.created_at)).appendTo(item);
+                        $('<span>').text('Bild ' + (index + 1) + ' · ' + formatDate(image.taken_at)).appendTo(item);
                         $('<button type="button" class="btn-danger">Löschen</button>')
-                            .attr('aria-label', 'Bild ' + (index + 1) + ' vom ' + formatDate(image.created_at) + ' löschen')
+                            .attr('aria-label', label + ' löschen')
                             .on('click', function() {
                                 deleteManagedImage(shelfId, image.id, this);
                             }).appendTo(item);
                         list.append(item);
                     });
+                    updateSelection();
                 },
                 error: function() {
                     if (managedShelfId === shelfId) message.text('Verbindungsfehler beim Laden der Bilder');
                 }
             });
         }
+
+        function updateSelection() {
+            const boxes = $('#imageManagementList .select-image');
+            const selected = boxes.filter(':checked').length;
+            const selectAll = $('#selectAllImages');
+            selectAll.prop('checked', boxes.length > 0 && selected === boxes.length);
+            selectAll.prop('indeterminate', selected > 0 && selected < boxes.length);
+            $('#deleteSelectedImages')
+                .prop('disabled', selected === 0)
+                .text(selected ? 'Ausgewählte löschen (' + selected + ')' : 'Ausgewählte löschen');
+        }
+
+        $('#selectAllImages').on('change', function() {
+            $('#imageManagementList .select-image').prop('checked', this.checked);
+            updateSelection();
+        });
+
+        $('#imageManagementList').on('change', '.select-image', updateSelection);
+
+        $('#deleteSelectedImages').on('click', function() {
+            const shelfId = managedShelfId;
+            const ids = $('#imageManagementList .select-image:checked').map(function() { return this.value; }).get();
+            if (!ids.length) return;
+            if (!confirm(ids.length === 1 ? 'Möchten Sie dieses Bild wirklich löschen?' :
+                    'Möchten Sie diese ' + ids.length + ' Bilder wirklich löschen?')) return;
+            $(this).prop('disabled', true);
+            $('#selectAllImages').prop('disabled', true);
+            $.ajax({
+                url: 'index.php',
+                method: 'POST',
+                data: { action: 'delete_images', shelf_id: shelfId, image_ids: ids },
+                dataType: 'json',
+                success: function(response) {
+                    if (managedShelfId !== shelfId) return;
+                    loadManagedImages(shelfId);
+                    loadShelves();
+                    if (!response.success) {
+                        managedNotice = response.error || 'Fehler beim Löschen';
+                    }
+                },
+                error: function() {
+                    if (managedShelfId === shelfId) {
+                        $('#imageManagementMessage').text('Verbindungsfehler beim Löschen');
+                        updateSelection();
+                    }
+                },
+                complete: function() {
+                    $('#selectAllImages').prop('disabled', false);
+                }
+            });
+        });
 
         function deleteManagedImage(shelfId, imageId, button) {
             if (!confirm('Möchten Sie dieses Bild wirklich löschen?')) return;
@@ -634,6 +768,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     if (managedShelfId !== shelfId) return;
                     if (response.success) {
                         loadManagedImages(shelfId);
+                        loadShelves();
                     } else {
                         $('#imageManagementMessage').text(response.error || 'Fehler beim Löschen');
                         button.disabled = false;
@@ -701,38 +836,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             imageManagement.close();
         });
 
-        // Lösche Regal
-        function attachDeleteHandlers() {
-            $('.delete-shelf').off('click').on('click', function() {
-                const id = $(this).data('id');
-                
-                if (!confirm('Möchten Sie dieses Regal wirklich löschen?')) {
-                    return;
-                }
-                
-                $.ajax({
-                    url: 'index.php',
-                    method: 'POST',
-                    data: {
-                        action: 'delete_shelf',
-                        id: id
-                    },
-                    dataType: 'json',
-                    success: function(response) {
-                        if (response.success) {
-                            showMessage('Regal gelöscht', 'success');
-                            loadShelves();
-                        } else {
-                            showMessage(response.error || 'Fehler beim Löschen', 'error');
-                        }
-                    },
-                    error: function() {
-                        showMessage('Verbindungsfehler', 'error');
-                    }
-                });
-            });
-        }
-
         // Zeige Meldung
         function showMessage(message, type) {
             const messageDiv = $('#message');
@@ -762,37 +865,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             const date = new Date(dateString);
             return date.toLocaleDateString('de-DE') + ' ' + date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
         }
-
-        // Formulare-Handler
-        $('#addShelfForm').on('submit', function(e) {
-            e.preventDefault();
-            
-            const ort = $('#ort').val();
-            const name = $('#name').val();
-            
-            $.ajax({
-                url: 'index.php',
-                method: 'POST',
-                data: {
-                    action: 'add_shelf',
-                    ort: ort,
-                    name: name
-                },
-                dataType: 'json',
-                success: function(response) {
-                    if (response.success) {
-                        showMessage('Regal erfolgreich hinzugefügt', 'success');
-                        $('#addShelfForm')[0].reset();
-                        loadShelves();
-                    } else {
-                        showMessage(response.error || 'Fehler beim Hinzufügen', 'error');
-                    }
-                },
-                error: function() {
-                    showMessage('Verbindungsfehler', 'error');
-                }
-            });
-        });
 
         // Beim Laden der Seite: Regale laden
         $(document).ready(function() {

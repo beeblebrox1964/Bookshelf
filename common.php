@@ -106,6 +106,35 @@ function getAllShelves() {
 }
 
 /**
+ * Holt alle Regale mit Anzahl Bilder, Datum des neuesten Bildes und Anzahl Markierungen.
+ * Sortiert nach dem neuesten Bild (zuerst), Regale ohne Bilder danach nach Name.
+ */
+function getShelfOverview() {
+    $stmt = getDBConnection()->prepare(
+        "SELECT s.id, s.ort, s.name,
+                COUNT(i.id) AS image_count,
+                MAX(i.created_at) AS latest_image,
+                (SELECT COUNT(*) FROM image_marks m WHERE m.shelf_id = s.id) AS mark_count
+         FROM shelves s
+         LEFT JOIN shelf_images i ON i.shelf_id = s.id
+         GROUP BY s.id, s.ort, s.name
+         ORDER BY (MAX(i.created_at) IS NULL), MAX(i.created_at) DESC, s.name ASC"
+    );
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $shelves = [];
+
+    while ($row = $result->fetch_assoc()) {
+        $row['image_count'] = (int)$row['image_count'];
+        $row['mark_count'] = (int)$row['mark_count'];
+        $shelves[] = $row;
+    }
+
+    $stmt->close();
+    return $shelves;
+}
+
+/**
  * Erstellt ein neues Regal
  */
 function addShelf($ort, $name, $images = null) {
@@ -167,10 +196,10 @@ function getShelfById($id) {
 }
 
 /**
- * Holt alle Bilder für ein Regal
+ * Holt alle Bilder für ein Regal in Aufnahmereihenfolge (ältestes zuerst)
  */
 function getShelfImages($shelf_id) {
-    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, rotation, created_at FROM shelf_images WHERE shelf_id = ? ORDER BY created_at DESC");
+    $stmt = getDBConnection()->prepare("SELECT id, shelf_id, image_path, rotation, created_at, COALESCE(taken_at, created_at) AS taken_at FROM shelf_images WHERE shelf_id = ? ORDER BY COALESCE(shelf_images.taken_at, shelf_images.created_at) ASC, id ASC");
     $stmt->bind_param("i", $shelf_id);
     $stmt->execute();
     $result = $stmt->get_result();
@@ -185,17 +214,79 @@ function getShelfImages($shelf_id) {
 }
 
 /**
- * Fügt ein Bild für ein Regal hinzu
+ * Liest das Aufnahmedatum aus den EXIF-Daten einer Bilddatei
+ * @return string|null Datum als 'Y-m-d H:i:s' oder null, wenn nicht ermittelbar
  */
-function addShelfImage($shelf_id, $image_path) {
+function readImageTakenAt($file_path) {
+    if (!function_exists('exif_read_data') || !is_readable($file_path)) {
+        return null;
+    }
+
+    $exif = @exif_read_data($file_path);
+    if (!is_array($exif)) {
+        return null;
+    }
+
+    foreach (['DateTimeOriginal', 'DateTimeDigitized', 'DateTime'] as $key) {
+        $value = $exif[$key] ?? null;
+        if (!is_string($value)) {
+            continue;
+        }
+        $date = DateTime::createFromFormat('!Y:m:d H:i:s', trim($value));
+        $errors = DateTime::getLastErrors();
+        $valid = $date && (!$errors || ($errors['warning_count'] === 0 && $errors['error_count'] === 0));
+        if ($valid && (int)$date->format('Y') >= 1990 && $date->getTimestamp() <= time() + 86400) {
+            return $date->format('Y-m-d H:i:s');
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Trägt das Aufnahmedatum für Bilder nach, die noch keines haben (EXIF, sonst Upload-Zeit)
+ * @return array|null ['processed' => int, 'remaining' => int] oder null ohne EXIF-Unterstützung
+ */
+function backfillImageTakenAt($limit = 200) {
+    if (!function_exists('exif_read_data')) {
+        return null;
+    }
+
+    $db = getDBConnection();
+    $limit = max(1, (int)$limit);
+    $result = $db->query("SELECT id, image_path FROM shelf_images WHERE taken_at IS NULL ORDER BY id LIMIT " . $limit);
+    $rows = $result->fetch_all(MYSQLI_ASSOC);
+
+    $upload_dir = realpath(UPLOAD_DIR);
+    $stmt = $db->prepare("UPDATE shelf_images SET taken_at = COALESCE(?, created_at) WHERE id = ? AND taken_at IS NULL");
+    foreach ($rows as $row) {
+        $file_path = realpath(__DIR__ . '/' . $row['image_path']);
+        $inside = $upload_dir !== false && $file_path !== false
+            && strpos($file_path, $upload_dir . DIRECTORY_SEPARATOR) === 0;
+        $taken_at = $inside ? readImageTakenAt($file_path) : null;
+        $image_id = (int)$row['id'];
+        $stmt->bind_param("si", $taken_at, $image_id);
+        $stmt->execute();
+    }
+    $stmt->close();
+
+    $remaining = (int)$db->query("SELECT COUNT(*) FROM shelf_images WHERE taken_at IS NULL")->fetch_row()[0];
+    return ['processed' => count($rows), 'remaining' => $remaining];
+}
+
+/**
+ * Fügt ein Bild für ein Regal hinzu
+ * @param string|null $taken_at Aufnahmedatum ('Y-m-d H:i:s'); ohne Angabe gilt die aktuelle Zeit
+ */
+function addShelfImage($shelf_id, $image_path, $taken_at = null) {
     // Stelle sicher, dass das Regal existiert
     $shelf = getShelfById($shelf_id);
     if (!$shelf) {
         return false;
     }
     
-    $stmt = getDBConnection()->prepare("INSERT INTO shelf_images (shelf_id, image_path) VALUES (?, ?)");
-    $stmt->bind_param("is", $shelf_id, $image_path);
+    $stmt = getDBConnection()->prepare("INSERT INTO shelf_images (shelf_id, image_path, taken_at) VALUES (?, ?, COALESCE(?, NOW()))");
+    $stmt->bind_param("iss", $shelf_id, $image_path, $taken_at);
     $success = $stmt->execute();
     $stmt->close();
 
