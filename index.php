@@ -570,9 +570,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <?php endif; ?>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="change-watcher.js"></script>
     <script>
         // Lade die Liste der Regale
         const mode = '<?php echo $current_mode; ?>';
+        const changeWatcher = createChangeWatcher({
+            url: 'api/check_changes.php',
+            message: 'Die Regalliste hat sich geändert (z. B. neue Bilder oder Markierungen).'
+        });
         let shelvesById = {};
         function loadShelves() {
             $.ajax({
@@ -582,6 +587,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 success: function(data) {
                     if (data.success) {
                         displayShelves(data.shelves);
+                        changeWatcher.markCurrent(data.revision);
                     } else {
                         showMessage('Fehler beim Laden der Regale', 'error');
                     }

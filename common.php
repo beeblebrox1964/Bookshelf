@@ -135,6 +135,44 @@ function getShelfOverview() {
 }
 
 /**
+ * Berechnet eine Prüfsumme über Daten, um Änderungen zu erkennen
+ */
+function calculateRevision($data) {
+    return md5(json_encode($data));
+}
+
+/**
+ * Prüfsumme über alles, was die Galerie eines Regals anzeigt (Regal, Bilder, Markierungen, OCR-Text)
+ * @return string 'deleted', wenn das Regal nicht mehr existiert
+ */
+function getShelfRevision($shelf_id) {
+    $db = getDBConnection();
+
+    $stmt = $db->prepare("SELECT ort, name FROM shelves WHERE id = ?");
+    $stmt->bind_param("i", $shelf_id);
+    $stmt->execute();
+    $shelf = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$shelf) {
+        return 'deleted';
+    }
+
+    $stmt = $db->prepare("SELECT id, image_path, rotation, COALESCE(taken_at, created_at) AS taken_at, MD5(ocr_text) AS ocr FROM shelf_images WHERE shelf_id = ? ORDER BY id");
+    $stmt->bind_param("i", $shelf_id);
+    $stmt->execute();
+    $images = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    $stmt = $db->prepare("SELECT image_id, user_id, mark_no, x, y FROM image_marks WHERE shelf_id = ? ORDER BY image_id, user_id, mark_no");
+    $stmt->bind_param("i", $shelf_id);
+    $stmt->execute();
+    $marks = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    return calculateRevision([$shelf, $images, $marks]);
+}
+
+/**
  * Erstellt ein neues Regal
  */
 function addShelf($ort, $name, $images = null) {

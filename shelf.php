@@ -43,6 +43,9 @@ if (!$shelf) {
     die("Fehler: Regal nicht gefunden.");
 }
 
+// Prüfsumme vor dem Laden der Daten bestimmen: eine Änderung dazwischen führt höchstens zu einem überflüssigen Hinweis
+$revision = getShelfRevision($shelf_id);
+
 // Hole Bilder für das Regal
 $images = getShelfImages($shelf_id);
 $image_count = countShelfImages($shelf_id);
@@ -828,8 +831,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     </dialog>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="change-watcher.js"></script>
     <script>
         const shelf_id = <?php echo $shelf_id; ?>;
+        const changeWatcher = createChangeWatcher({
+            url: 'api/check_changes.php',
+            shelfId: shelf_id,
+            revision: <?php echo json_encode($revision); ?>,
+            message: 'Dieses Regal wurde geändert (z. B. neue Bilder, Markierungen oder Drehungen).'
+        });
         const mode = '<?php echo $current_mode; ?>';
         
         // Datei-Upload Handler
@@ -1097,6 +1107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     image.querySelector('img').style.transform = `rotate(${rotation}deg)`;
                     renderThumb(image);
                     marksReady = true;
+                    if (action !== 'list_marks') changeWatcher.sync();
                     renderViewer();
                     if (!viewerImage.naturalWidth) renderMarks();
                 },
@@ -1279,6 +1290,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     if (response.success) {
                         const updatedRotation = Number(response.rotation);
                         image.dataset.rotation = updatedRotation;
+                        changeWatcher.sync();
                         image.querySelector('img').style.transform = `rotate(${updatedRotation}deg)`;
                         renderThumb(image);
                         image.closest('.gallery-item').querySelector('.ocr-text').textContent = 'Texterkennung ausstehend';

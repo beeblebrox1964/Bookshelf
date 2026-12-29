@@ -34,6 +34,7 @@ $shelves = getAllShelves();
 echo json_encode([
     'success' => true,
     'shelves' => $shelves,
-    'count' => count($shelves)
+    'count' => count($shelves),
+    'revision' => calculateRevision($shelves)
 ]);
 ?>

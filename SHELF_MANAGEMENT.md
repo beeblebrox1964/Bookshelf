@@ -71,6 +71,15 @@ Der Code bleibt das Zugangsmittel; es gibt keine zusätzliche Passwortanmeldung
 oder Benutzerverwaltung in der Oberfläche. Gemeinsam genutzte Codes gelten
 als ein Benutzer. Die Markierungen beeinflussen die OCR derzeit nicht.
 
+## Änderungen anderer Benutzer
+
+Die Regalübersicht und die Galerie fragen bei sichtbarem Tab alle 15 Minuten
+(`POLLING_INTERVAL` in `change-watcher.js`) `api/check_changes.php` ab. Das liefert eine Prüfsumme über Regal, Bilder, Drehungen,
+Markierungen und OCR-Text. Weicht sie ab, erscheint unten ein Hinweis mit "Jetzt
+aktualisieren" und der Tab-Titel bekommt einen Punkt. Die Seite lädt nie von selbst neu.
+Eigene Änderungen lösen keinen Hinweis aus. Bei geöffneter Einzelansicht ist der Hinweis
+erst nach dem Schließen bedienbar. Es sind keine Datenbankänderungen nötig.
+
 ## Texterkennung auf dem PC
 
 Der OCR-Worker lädt ausstehende Bilder über HTTPS, führt Tesseract lokal aus und
