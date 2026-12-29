@@ -543,6 +543,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
             <p><a href="pflege_shelft.php?mode_code=<?php echo urlencode($mode_code); ?>">➕ Regale anlegen<?php echo $current_mode === 'admin' ? ' und löschen' : ''; ?></a></p>
             <?php endif; ?>
+            <?php if ($current_mode === 'admin'): ?>
+            <p><a href="pflege_benutzer.php">👥 Benutzer verwalten</a></p>
+            <?php endif; ?>
         </main>
 
         <footer>

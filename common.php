@@ -89,6 +89,51 @@ function getModeId($mode_name) {
 }
 
 /**
+ * Holt den aktiven Zugang zu einem Mode-Code.
+ */
+function getAccessAccount($mode_code) {
+    $stmt = getDBConnection()->prepare("SELECT id, mode_name FROM access_modes WHERE mode_id = ? AND is_active = TRUE");
+    $stmt->bind_param("s", $mode_code);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ?: null;
+}
+
+/**
+ * Holt alle Benutzerzugänge einschließlich inaktiver Zugänge.
+ */
+function getAllAccessAccounts() {
+    $result = getDBConnection()->query("SELECT id, mode_id, mode_name, user_name, marker_color, is_active FROM access_modes ORDER BY user_name, id");
+    return $result->fetch_all(MYSQLI_ASSOC);
+}
+
+function addAccessAccount($mode_code, $mode_name, $user_name, $marker_color, $is_active) {
+    $stmt = getDBConnection()->prepare("INSERT INTO access_modes (mode_id, mode_name, user_name, marker_color, is_active) VALUES (?, ?, ?, ?, ?)");
+    $stmt->bind_param("ssssi", $mode_code, $mode_name, $user_name, $marker_color, $is_active);
+    $success = $stmt->execute();
+    $stmt->close();
+    return $success;
+}
+
+function updateAccessAccount($id, $mode_name, $user_name, $marker_color, $is_active) {
+    $stmt = getDBConnection()->prepare("UPDATE access_modes SET mode_name = ?, user_name = ?, marker_color = ?, is_active = ? WHERE id = ?");
+    $stmt->bind_param("sssii", $mode_name, $user_name, $marker_color, $is_active, $id);
+    $success = $stmt->execute();
+    $stmt->close();
+    return $success;
+}
+
+function deleteAccessAccount($id) {
+    $stmt = getDBConnection()->prepare("DELETE FROM access_modes WHERE id = ?");
+    $stmt->bind_param("i", $id);
+    $stmt->execute();
+    $deleted = $stmt->affected_rows === 1;
+    $stmt->close();
+    return $deleted;
+}
+
+/**
  * Holt alle Regale (Shelves)
  */
 function getAllShelves() {

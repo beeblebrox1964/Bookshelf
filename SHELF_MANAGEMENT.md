@@ -63,13 +63,17 @@ Für bestehende Datenbanken `database/add_image_marks.sql` einmalig ausführen.
 Neue Installationen verwenden das vollständige Schema in
 `database/create_shelves_table.sql`. Die Migration ergänzt in `access_modes`
 die Spalten `user_name` und `marker_color` und weist vorhandenen Zugängen
-Platzhalternamen und Farben zu. Namen und Farben können anschließend in der
-Datenbank angepasst werden; Farben müssen dem Format `#RRGGBB` entsprechen.
+Platzhalternamen und Farben zu. Administratoren können Zugänge über
+„Benutzer verwalten“ in der Übersicht anlegen, bearbeiten, deaktivieren und
+löschen. Farben müssen dem Format `#RRGGBB` entsprechen.
 Jede Person benötigt einen eigenen eindeutigen Mode-Code in `mode_id` und einen
 eigenen Datensatz mit Name, Farbe und `mode_name` (`view`, `edit` oder `admin`).
-Der Code bleibt das Zugangsmittel; es gibt keine zusätzliche Passwortanmeldung
-oder Benutzerverwaltung in der Oberfläche. Gemeinsam genutzte Codes gelten
-als ein Benutzer. Die Markierungen beeinflussen die OCR derzeit nicht.
+Für neue Zugänge wird ein zufälliger Code erzeugt. Der Code bleibt das
+Zugangsmittel; es gibt keine zusätzliche Passwortanmeldung. Gemeinsam genutzte
+Codes gelten als ein Benutzer. Das Löschen eines Zugangs löscht auch dessen
+Markierungen; beim Deaktivieren bleiben sie erhalten. Der aktuell angemeldete
+Administrator kann seinen eigenen Zugang nicht deaktivieren, herabstufen oder
+löschen. Die Markierungen beeinflussen die OCR derzeit nicht.
 
 ## Änderungen anderer Benutzer
 
