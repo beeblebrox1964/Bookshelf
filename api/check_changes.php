@@ -25,7 +25,7 @@ if (isset($_GET['shelf_id'])) {
     }
     $revision = getShelfRevision($shelf_id);
 } else {
-    $revision = calculateRevision(getShelfOverview());
+    $revision = getShelfOverviewRevision(getShelfOverview());
 }
 
 echo json_encode(['success' => true, 'revision' => $revision]);

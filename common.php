@@ -114,6 +114,7 @@ function getShelfOverview() {
         "SELECT s.id, s.ort, s.name,
                 COUNT(i.id) AS image_count,
                 MAX(i.created_at) AS latest_image,
+                TIMESTAMPDIFF(SECOND, MAX(i.created_at), NOW()) AS latest_image_age,
                 (SELECT COUNT(*) FROM image_marks m WHERE m.shelf_id = s.id) AS mark_count
          FROM shelves s
          LEFT JOIN shelf_images i ON i.shelf_id = s.id
@@ -127,11 +128,24 @@ function getShelfOverview() {
     while ($row = $result->fetch_assoc()) {
         $row['image_count'] = (int)$row['image_count'];
         $row['mark_count'] = (int)$row['mark_count'];
+        $row['latest_image_age'] = $row['latest_image_age'] === null ? null : (int)$row['latest_image_age'];
         $shelves[] = $row;
     }
 
     $stmt->close();
     return $shelves;
+}
+
+/**
+ * Prüfsumme der Regalübersicht; das Alter des neuesten Bildes wächst ständig und zählt nicht als Änderung
+ */
+function getShelfOverviewRevision($shelves) {
+    foreach ($shelves as &$shelf) {
+        unset($shelf['latest_image_age']);
+    }
+    unset($shelf);
+
+    return calculateRevision($shelves);
 }
 
 /**

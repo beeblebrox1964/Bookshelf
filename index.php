@@ -382,6 +382,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             text-decoration: underline;
         }
 
+        .badge-new {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: #e74c3c;
+            color: #fff;
+            font-size: 0.75em;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            vertical-align: middle;
+        }
+
         .shelf-table .row-actions {
             display: flex;
             gap: 6px;
@@ -574,6 +586,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <script>
         // Lade die Liste der Regale
         const mode = '<?php echo $current_mode; ?>';
+        const NEW_BADGE_MAX_AGE_HOURS = 24; // Regale mit einem Foto, das jünger ist, erhalten das Etikett "NEW"
         const changeWatcher = createChangeWatcher({
             url: 'api/check_changes.php',
             message: 'Die Regalliste hat sich geändert (z. B. neue Bilder oder Markierungen).'
@@ -615,9 +628,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             shelves.forEach(shelf => {
                 shelvesById[shelf.id] = shelf;
                 const href = 'shelf.php?id=' + encodeURIComponent(shelf.id) + '&mode_code=' + encodeURIComponent(mode_code) + '#galerie';
+                const isNew = shelf.latest_image_age !== null && shelf.latest_image_age < NEW_BADGE_MAX_AGE_HOURS * 3600;
                 rows += `
                     <tr>
-                        <td><a class="shelf-link" href="${href}">${escapeHtml(shelf.name)}</a></td>
+                        <td><a class="shelf-link" href="${href}">${escapeHtml(shelf.name)}</a>${isNew ? ' <span class="badge-new">NEW</span>' : ''}</td>
                         <td>${escapeHtml(shelf.ort)}</td>
                         <td class="number">${shelf.image_count}</td>
                         <td>${shelf.latest_image ? formatDate(shelf.latest_image) : '–'}</td>
