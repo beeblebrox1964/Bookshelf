@@ -28,8 +28,8 @@ if (!$access) {
     exit;
 }
 
-// Hole alle Regale
-$shelves = getAllShelves();
+// Hole alle Regale mit Bildanzahl, neuestem Bild und Markierungen
+$shelves = getShelfOverview();
 
 echo json_encode([
     'success' => true,
