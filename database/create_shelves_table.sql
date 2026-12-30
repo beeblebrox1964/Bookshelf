@@ -7,6 +7,10 @@ CREATE TABLE IF NOT EXISTS access_modes (
     mode_name VARCHAR(50) NOT NULL COMMENT 'Mode name (view, edit, admin)',
     user_name VARCHAR(100) NOT NULL DEFAULT 'Benutzer' COMMENT 'Name shown with marks',
     marker_color CHAR(7) NOT NULL DEFAULT '#e74c3c' COMMENT 'Marker color in RGB hex',
+    flag_mark TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'May set and remove marks',
+    flag_shelf_admin TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'May create and delete shelves',
+    flag_shelf_image TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'May add and delete images',
+    flag_rotate TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'May rotate images',
     is_active BOOLEAN DEFAULT TRUE COMMENT 'Whether this mode is active',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_mode_id (mode_id),
@@ -53,8 +57,8 @@ CREATE TABLE IF NOT EXISTS image_marks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Insert default access modes (replace with your own secure codes)
-INSERT INTO access_modes (mode_id, mode_name, is_active, user_name, marker_color) VALUES
-('view_mode_1234567890123456789012345678901234567890', 'view', TRUE, 'View', '#005bbb'),
-('edit_mode_1234567890123456789012345678901234567890', 'edit', TRUE, 'Edit', '#14833b'),
-('admin_mode_1234567890123456789012345678901234567890', 'admin', TRUE, 'Admin', '#a426a0')
+INSERT INTO access_modes (mode_id, mode_name, is_active, user_name, marker_color, flag_mark, flag_shelf_admin, flag_shelf_image, flag_rotate) VALUES
+('view_mode_1234567890123456789012345678901234567890', 'view', TRUE, 'View', '#005bbb', 0, 0, 0, 0),
+('edit_mode_1234567890123456789012345678901234567890', 'edit', TRUE, 'Edit', '#14833b', 1, 0, 1, 1),
+('admin_mode_1234567890123456789012345678901234567890', 'admin', TRUE, 'Admin', '#a426a0', 1, 1, 1, 1)
 ON DUPLICATE KEY UPDATE is_active = VALUES(is_active);

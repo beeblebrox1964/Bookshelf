@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     
     switch ($action) {
         case 'update_shelf':
-            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+            if (!$access['flag_shelf_admin']) {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                 exit;
             }
@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
 
         case 'delete_image':
-            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+            if (!$access['flag_shelf_image']) {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                 exit;
             }
@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
 
         case 'delete_images':
-            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+            if (!$access['flag_shelf_image']) {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                 exit;
             }
@@ -540,8 +540,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             </div>
 
-            <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
-            <p><a href="pflege_shelft.php?mode_code=<?php echo urlencode($mode_code); ?>">➕ Regale anlegen<?php echo $current_mode === 'admin' ? ' und löschen' : ''; ?></a></p>
+            <?php if ($access['flag_shelf_admin']): ?>
+            <p><a href="pflege_shelft.php?mode_code=<?php echo urlencode($mode_code); ?>">➕ Regale anlegen und löschen</a></p>
             <?php endif; ?>
             <?php if ($current_mode === 'admin'): ?>
             <p><a href="pflege_benutzer.php">👥 Benutzer verwalten</a></p>
@@ -553,7 +553,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         </footer>
     </div>
 
-    <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+    <?php if ($access['flag_shelf_image']): ?>
     <dialog id="imageManagement" class="image-management" aria-labelledby="imageManagementTitle">
         <h2 id="imageManagementTitle">Bilder löschen</h2>
         <div id="imageManagementMessage" role="status"></div>
@@ -564,6 +564,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         <ul id="imageManagementList" class="image-management-list"></ul>
         <button type="button" class="btn-primary" id="closeImageManagement">Schließen</button>
     </dialog>
+    <?php endif; ?>
+    <?php if ($access['flag_shelf_admin']): ?>
     <dialog id="editShelf" class="image-management" aria-labelledby="editShelfTitle">
         <h2 id="editShelfTitle">Regal bearbeiten</h2>
         <form id="editShelfForm">
@@ -589,6 +591,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <script>
         // Lade die Liste der Regale
         const mode = '<?php echo $current_mode; ?>';
+        const canEditShelf = <?php echo $access['flag_shelf_admin'] ? 'true' : 'false'; ?>;
+        const canManageImages = <?php echo $access['flag_shelf_image'] ? 'true' : 'false'; ?>;
         const NEW_BADGE_MAX_AGE_HOURS = 24; // Regale mit einem Foto, das jünger ist, erhalten das Etikett "NEW"
         const changeWatcher = createChangeWatcher({
             url: 'api/check_changes.php',
@@ -626,7 +630,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             
             const mode_code = new URLSearchParams(window.location.search).get('mode_code') || '<?php echo htmlspecialchars($mode_code ?? ''); ?>';
-            const showActions = mode === 'edit' || mode === 'admin';
+            const showActions = canEditShelf || canManageImages;
             let rows = '';
             shelves.forEach(shelf => {
                 shelvesById[shelf.id] = shelf;
@@ -665,8 +669,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         function getActionButtons(shelfId) {
             return `
                 <div class="row-actions">
-                    <button type="button" class="btn-primary edit-shelf" data-id="${shelfId}">✏️ Bearbeiten</button>
-                    <button type="button" class="btn-danger manage-images" data-id="${shelfId}">🗑️ Bilder löschen</button>
+                    ${canEditShelf ? `<button type="button" class="btn-primary edit-shelf" data-id="${shelfId}">✏️ Bearbeiten</button>` : ''}
+                    ${canManageImages ? `<button type="button" class="btn-danger manage-images" data-id="${shelfId}">🗑️ Bilder löschen</button>` : ''}
                 </div>
             `;
         }

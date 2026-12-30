@@ -64,6 +64,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Ungültiger Aktivstatus.';
             } else {
                 $is_active = (int)$active_input;
+                $flag_mark = isset($_POST['flag_mark']) ? 1 : 0;
+                $flag_shelf_admin = isset($_POST['flag_shelf_admin']) ? 1 : 0;
+                $flag_shelf_image = isset($_POST['flag_shelf_image']) ? 1 : 0;
+                $flag_rotate = isset($_POST['flag_rotate']) ? 1 : 0;
                 if ($action === 'update' && $id === (int)$account['id'] && ($mode_name !== 'admin' || !$is_active)) {
                     $error = 'Der eigene Admin-Zugang kann nicht deaktiviert oder herabgestuft werden.';
                 }
@@ -73,9 +77,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($error === '') {
             try {
                 if ($action === 'add') {
-                    $success = addAccessAccount(bin2hex(random_bytes(20)), $mode_name, $user_name, $marker_color, $is_active);
+                    $success = addAccessAccount(bin2hex(random_bytes(20)), $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate);
                 } elseif ($action === 'update') {
-                    $success = updateAccessAccount($id, $mode_name, $user_name, $marker_color, $is_active);
+                    $success = updateAccessAccount($id, $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate);
                 } else {
                     $success = deleteAccessAccount($id);
                 }
@@ -147,6 +151,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="field"><label for="new-mode">Modus</label><select id="new-mode" name="mode_name"><option value="view">Lesen</option><option value="edit">Bearbeiten</option><option value="admin">Admin</option></select></div>
                 <div><label for="new-color">Markierungsfarbe</label><input id="new-color" type="color" name="marker_color" value="#e74c3c"></div>
                 <div><label for="new-active">Aktiv</label><input id="new-active" type="checkbox" name="is_active" value="1" checked></div>
+                <div><label for="new-flag-mark">Markieren</label><input id="new-flag-mark" type="checkbox" name="flag_mark" value="1"></div>
+                <div><label for="new-flag-shelf-admin">Regale pflegen</label><input id="new-flag-shelf-admin" type="checkbox" name="flag_shelf_admin" value="1"></div>
+                <div><label for="new-flag-shelf-image">Bilder hinzufügen/löschen</label><input id="new-flag-shelf-image" type="checkbox" name="flag_shelf_image" value="1"></div>
+                <div><label for="new-flag-rotate">Bilder drehen</label><input id="new-flag-rotate" type="checkbox" name="flag_rotate" value="1"></div>
                 <button type="submit">Anlegen</button>
             </div>
         </form>
@@ -173,6 +181,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </div>
                         <div><label for="color-<?php echo $id; ?>">Markierungsfarbe</label><input id="color-<?php echo $id; ?>" type="color" name="marker_color" value="<?php echo htmlspecialchars($entry['marker_color'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></div>
                         <div><label for="active-<?php echo $id; ?>">Aktiv</label><input id="active-<?php echo $id; ?>" type="checkbox" name="is_active" value="1"<?php echo $entry['is_active'] ? ' checked' : ''; ?>></div>
+                        <div><label for="fmark-<?php echo $id; ?>">Markieren</label><input id="fmark-<?php echo $id; ?>" type="checkbox" name="flag_mark" value="1"<?php echo $entry['flag_mark'] ? ' checked' : ''; ?>></div>
+                        <div><label for="fshelf-<?php echo $id; ?>">Regale pflegen</label><input id="fshelf-<?php echo $id; ?>" type="checkbox" name="flag_shelf_admin" value="1"<?php echo $entry['flag_shelf_admin'] ? ' checked' : ''; ?>></div>
+                        <div><label for="fimage-<?php echo $id; ?>">Bilder hinzufügen/löschen</label><input id="fimage-<?php echo $id; ?>" type="checkbox" name="flag_shelf_image" value="1"<?php echo $entry['flag_shelf_image'] ? ' checked' : ''; ?>></div>
+                        <div><label for="frotate-<?php echo $id; ?>">Bilder drehen</label><input id="frotate-<?php echo $id; ?>" type="checkbox" name="flag_rotate" value="1"<?php echo $entry['flag_rotate'] ? ' checked' : ''; ?>></div>
                         <div class="code"><label for="code-<?php echo $id; ?>">Mode-Code</label><input id="code-<?php echo $id; ?>" type="text" readonly value="<?php echo htmlspecialchars($entry['mode_id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></div>
                         <button type="submit">Speichern</button>
                     </div>

@@ -59,7 +59,7 @@ function getAccessMode($mode_code) {
         return null;
     }
 
-    $stmt = getDBConnection()->prepare("SELECT mode_name FROM access_modes WHERE mode_id = ? AND is_active = TRUE");
+    $stmt = getDBConnection()->prepare("SELECT mode_name, flag_mark, flag_shelf_admin, flag_shelf_image, flag_rotate FROM access_modes WHERE mode_id = ? AND is_active = TRUE");
     $stmt->bind_param("s", $mode_code);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
@@ -72,7 +72,14 @@ function getAccessMode($mode_code) {
     // 'normal' ist ein Alias für den schreibgeschützten Modus 'view'
     $mode = $row['mode_name'] === 'normal' ? 'view' : $row['mode_name'];
 
-    return ['akname' => 'bookshelf', 'mode' => $mode];
+    return [
+        'akname' => 'bookshelf',
+        'mode' => $mode,
+        'flag_mark' => (bool)$row['flag_mark'],
+        'flag_shelf_admin' => (bool)$row['flag_shelf_admin'],
+        'flag_shelf_image' => (bool)$row['flag_shelf_image'],
+        'flag_rotate' => (bool)$row['flag_rotate'],
+    ];
 }
 
 /**
@@ -104,21 +111,21 @@ function getAccessAccount($mode_code) {
  * Holt alle Benutzerzugänge einschließlich inaktiver Zugänge.
  */
 function getAllAccessAccounts() {
-    $result = getDBConnection()->query("SELECT id, mode_id, mode_name, user_name, marker_color, is_active FROM access_modes ORDER BY user_name, id");
+    $result = getDBConnection()->query("SELECT id, mode_id, mode_name, user_name, marker_color, flag_mark, flag_shelf_admin, flag_shelf_image, flag_rotate, is_active FROM access_modes ORDER BY user_name, id");
     return $result->fetch_all(MYSQLI_ASSOC);
 }
 
-function addAccessAccount($mode_code, $mode_name, $user_name, $marker_color, $is_active) {
-    $stmt = getDBConnection()->prepare("INSERT INTO access_modes (mode_id, mode_name, user_name, marker_color, is_active) VALUES (?, ?, ?, ?, ?)");
-    $stmt->bind_param("ssssi", $mode_code, $mode_name, $user_name, $marker_color, $is_active);
+function addAccessAccount($mode_code, $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate) {
+    $stmt = getDBConnection()->prepare("INSERT INTO access_modes (mode_id, mode_name, user_name, marker_color, is_active, flag_mark, flag_shelf_admin, flag_shelf_image, flag_rotate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    $stmt->bind_param("ssssiiiii", $mode_code, $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate);
     $success = $stmt->execute();
     $stmt->close();
     return $success;
 }
 
-function updateAccessAccount($id, $mode_name, $user_name, $marker_color, $is_active) {
-    $stmt = getDBConnection()->prepare("UPDATE access_modes SET mode_name = ?, user_name = ?, marker_color = ?, is_active = ? WHERE id = ?");
-    $stmt->bind_param("sssii", $mode_name, $user_name, $marker_color, $is_active, $id);
+function updateAccessAccount($id, $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate) {
+    $stmt = getDBConnection()->prepare("UPDATE access_modes SET mode_name = ?, user_name = ?, marker_color = ?, is_active = ?, flag_mark = ?, flag_shelf_admin = ?, flag_shelf_image = ?, flag_rotate = ? WHERE id = ?");
+    $stmt->bind_param("sssiiiiii", $mode_name, $user_name, $marker_color, $is_active, $flag_mark, $flag_shelf_admin, $flag_shelf_image, $flag_rotate, $id);
     $success = $stmt->execute();
     $stmt->close();
     return $success;

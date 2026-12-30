@@ -82,7 +82,7 @@ $stmt->close();
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['image'])) {
     header('Content-Type: application/json');
     
-    if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+    if (!$access['flag_shelf_image']) {
         echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
         exit;
     }
@@ -145,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 exit;
             }
             if ($action !== 'list_marks') {
-                if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+                if (!$access['flag_mark']) {
                     echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                     exit;
                 }
@@ -253,7 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
 
         case 'rotate_image':
-            if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+            if (!$access['flag_rotate']) {
                 echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
                 exit;
             }
@@ -723,7 +723,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             <?php endif; ?>
             
-            <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+            <?php if ($access['flag_shelf_image']): ?>
             <div class="section">
                 <h2>➕ Bilder hinzufügen</h2>
                 
@@ -815,11 +815,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 <div id="imagePosition" class="marks-status" role="status"></div>
                 <button type="button" class="btn-secondary" id="zoomIn">Vergrößern +</button>
                 <button type="button" class="btn-secondary" id="zoomOut">Verkleinern −</button>
-                <?php if ($current_mode === 'edit' || $current_mode === 'admin'): ?>
+                <?php if ($access['flag_rotate']): ?>
                     <div class="viewer-rotate">
                         <button type="button" class="btn-primary rotate-image" data-direction="left" aria-label="Nach links drehen">↺ Links</button>
                         <button type="button" class="btn-primary rotate-image" data-direction="right" aria-label="Nach rechts drehen">↻ Rechts</button>
                     </div>
+                    <?php endif; ?>
+                    <?php if ($access['flag_mark']): ?>
                     <button type="button" class="btn-secondary" id="markMode" aria-pressed="false">✕ Markieren</button>
                     <button type="button" class="btn-secondary" id="undoMark">Rückgängig</button>
                     <button type="button" class="btn-secondary" id="removeRegion" aria-pressed="false">RM Bereich</button>

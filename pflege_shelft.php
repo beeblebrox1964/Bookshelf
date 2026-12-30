@@ -18,7 +18,7 @@ if (!$access) {
 $current_mode = $access['mode'];
 $_SESSION['mode_code'] = $mode_code;
 
-if ($current_mode !== 'edit' && $current_mode !== 'admin') {
+if (!$access['flag_shelf_admin']) {
     http_response_code(403);
     die("Fehler: Zugriff verweigert.");
 }
@@ -44,11 +44,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
 
         case 'delete_shelf':
-            if ($current_mode !== 'admin') {
-                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
-                exit;
-            }
-
             $id = intval($_POST['id'] ?? 0);
             if (!$id) {
                 echo json_encode(['success' => false, 'error' => 'Ungültige Regal-ID']);
@@ -63,11 +58,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             exit;
 
         case 'backfill_taken_at':
-            if ($current_mode !== 'admin') {
-                echo json_encode(['success' => false, 'error' => 'Zugriff verweigert']);
-                exit;
-            }
-
             $progress = backfillImageTakenAt(200);
             if ($progress === null) {
                 echo json_encode(['success' => false, 'error' => 'Die PHP-Erweiterung exif ist auf dem Server nicht verfügbar']);
@@ -300,7 +290,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             </div>
 
-            <?php if ($current_mode === 'admin'): ?>
             <div class="section">
                 <h2>🕒 Aufnahmedatum nachtragen</h2>
                 <p style="margin-bottom: 15px; color: #555;">
@@ -309,7 +298,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </p>
                 <button type="button" class="btn-primary" id="backfillTakenAt">Aufnahmedatum nachtragen</button>
             </div>
-            <?php endif; ?>
         </main>
 
         <footer>
@@ -319,8 +307,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
-        const mode = '<?php echo $current_mode; ?>';
-
         function loadShelves() {
             $.ajax({
                 url: 'api/get_shelves.php',
@@ -353,7 +339,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         <td>${escapeHtml(shelf.name)}</td>
                         <td>${escapeHtml(shelf.ort)}</td>
                         <td class="number">${shelf.image_count}</td>
-                        ${mode === 'admin' ? `<td><button type="button" class="btn-danger delete-shelf" data-id="${shelf.id}" data-name="${escapeHtml(shelf.name)}">🗑️ Regal löschen</button></td>` : ''}
+                        <td><button type="button" class="btn-danger delete-shelf" data-id="${shelf.id}" data-name="${escapeHtml(shelf.name)}">🗑️ Regal löschen</button></td>
                     </tr>
                 `;
             });
@@ -365,7 +351,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                             <th>Name</th>
                             <th>Standort</th>
                             <th class="number">Fotos</th>
-                            ${mode === 'admin' ? '<th>Aktion</th>' : ''}
+                            <th>Aktion</th>
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>
